@@ -12,8 +12,8 @@ something needs attention.
 | **Health** | Trouble codes (current, pending, permanent), early warnings from live data, and "What do I do now?" for each: likely causes, whether it's safe to drive, first steps, the part to ask for, nearest parts store. Also emissions readiness, on-board test results (Mode 06), clearing codes |
 | **Service** | Your 45-item maintenance list. Each item goes GOOD (green) → OK (yellow, coming due) → SERVICE (red) by miles and time, due items rise to the top, and a dismissible pop-up appears on the Dash. Log work as done now or done earlier (date and/or mileage), log water crossings with a date, view and edit history |
 | **Fuel** | Instant, trip and tank MPG, trip cost, fuel burned idling, fill-up log that calibrates the MPG estimate |
+| **Diag** | Every reading the engine computer offers, live, next to its normal range for the 1GR-FE, with anything unusual flagged and moved to the top; on-board tests (Mode 06), freeze frame, readiness, and a saved snapshot |
 | **Settings** | Connection (USB / Bluetooth / Wi-Fi / Demo), tire size, conditions, voice, data export, Toyota data capture |
-| **Ask** | Ask questions by voice or text: "why is the engine light on?", "what's my oil life?", "transmission temp?", "how far can I go?" |
 
 ### Early warnings (before a check engine light)
 - **Fuel trims**: idle vs cruise and bank 1 vs bank 2 patterns, to tell a vacuum leak from a dirty MAF from fuel delivery. It also flags drift from your truck's own learned normal.
@@ -71,7 +71,7 @@ The app only reads data, with one exception: **Clear codes**, which asks for con
   - `engine/`: the polling loop that ties it all together, plus the question answering.
   - `sim/`: a simulated Tacoma, used for Demo mode and tests.
 - `app/src/main/java/com/tacolink/app/`: the Android side: USB, Bluetooth and Wi-Fi drivers, background service, SQLite, text-to-speech, and the screens.
-- `coretest/`: self-test runner (70 checks, including simulated drives with injected faults).
+- `coretest/`: self-test runner (79 checks, including simulated drives with injected faults).
 
 ## Roadmap
 - **Phase 2:** verify Toyota transmission data on the truck; spoken answers for more questions.
@@ -102,3 +102,10 @@ scene with dirt that scrolls as the wheels roll. Fonts are bundled (SIL Open Fon
 When only the date or only the mileage of past work is known, the other is estimated at about 12,000 miles a year.
 The automatic transmission fluid interval is 30,000 mi / 3 years when "Dirt or dusty roads" or "Towing" is on in Settings, otherwise 60,000 mi / 6 years.
 The Dash pop-up lists items that are OK or SERVICE; closing it hides it until another item comes due.
+
+## Voice and speed warning
+- Every new issue is spoken once, when it appears, then only listed on screen. It's spoken again only if it gets worse,
+  or if it returns after being gone for a while (2 minutes for the speed warning, 30 minutes for anything else).
+- Default voice: an offline British English voice (male where installed), slightly slower and lower. Pick another in Settings.
+  "Call me Sir" phrasing can be turned off.
+- Speed warning: on by default at 99 mph true speed, the Q rating of the Toyo Open Country C/T LT285/75R16. Can be set lower.

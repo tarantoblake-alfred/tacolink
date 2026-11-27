@@ -124,13 +124,43 @@ public class SettingsPage extends Page {
             public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setAutoStart(on); }
         });
         alerts.addView(auto);
-        alerts.addView(Ui.button(ctx(), "Test voice", new View.OnClickListener() {
+        final Switch sir = sw("Call me \"Sir\" in spoken alerts", app.prefs.formal());
+        sir.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setFormal(on); }
+        });
+        alerts.addView(sir);
+        LinearLayout vrow = Ui.hbox(ctx());
+        vrow.addView(Ui.button(ctx(), "Choose voice", new View.OnClickListener() { public void onClick(View v) { pickVoice(); } }));
+        View g = new View(ctx()); g.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1)); vrow.addView(g);
+        vrow.addView(Ui.button(ctx(), "Test voice", new View.OnClickListener() {
             public void onClick(View v) {
-                if (!app.speaker.isReady()) act.toast("Text-to-speech isn't available. Install Google Speech Services from the head unit's app store.");
-                app.speaker.say("TacoLink is ready. I'll let you know if anything needs attention.", 1);
+                if (!app.speaker.isReady()) act.toast("Text-to-speech isn't available. Install Speech Services by Google from the head unit's app store.");
+                app.speaker.say(app.formal("Good evening. TacoLink is ready, and I shall let you know if anything needs attention."), 1);
             }
         }));
-        alerts.addView(Ui.button(ctx(), "Grant permissions (Bluetooth, microphone)", new View.OnClickListener() {
+        alerts.addView(vrow);
+        alerts.addView(Ui.text(ctx(), "Each new issue is spoken once when it appears, then just listed on screen.", 13, Ui.MUTED, false));
+
+        // ---- Speed warning ----
+        LinearLayout speed = section(right, "Speed warning");
+        final Switch spOn = sw("Warn me when I'm going too fast", app.profile.speedWarnOn);
+        speed.addView(spOn);
+        speed.addView(label("Warn above (true mph)"));
+        final EditText mph = Ui.input(ctx(), "mph", Integer.toString(app.profile.speedWarnMph), true);
+        speed.addView(mph);
+        speed.addView(Ui.text(ctx(), "Your Toyo Open Country C/Ts are Q-rated (99 mph). Above that the warning says the tires aren't rated "
+                + "for the speed; set it lower to use it as your own limit. Uses your true speed, not the dash.", 13, Ui.MUTED, false));
+        speed.addView(Ui.button(ctx(), "Save speed warning", new View.OnClickListener() {
+            public void onClick(View v) {
+                int m = (int) ServicePage.parse(mph.getText().toString(), 99);
+                if (m < 25 || m > 140) { act.toast("Enter a speed between 25 and 140 mph"); return; }
+                app.profile.speedWarnOn = spOn.isChecked();
+                app.profile.speedWarnMph = m;
+                app.prefs.saveFrom(app.profile);
+                act.toast(spOn.isChecked() ? "Speed warning set at " + m + " mph" : "Speed warning off");
+            }
+        }));
+        alerts.addView(Ui.button(ctx(), "Grant permissions (Bluetooth, notifications)", new View.OnClickListener() {
             public void onClick(View v) { askPermissions(); }
         }));
 
@@ -197,6 +227,29 @@ public class SettingsPage extends Page {
                 + "Speed, mileage, MPG and service intervals are all corrected.", (c - 1) * 100, 60 * c));
     }
 
+    private void pickVoice() {
+        final java.util.List<String> voices = app.speaker.englishVoices();
+        if (voices.isEmpty()) {
+            Ui.dialog(act).setTitle("No voices found").setMessage("Install \"Speech Services by Google\" from the head unit's app store, then "
+                    + "in Android Settings > Language > Text-to-speech, install the English (United Kingdom) voice data.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        String[] names = new String[voices.size()];
+        for (int i = 0; i < names.length; i++) {
+            String n = voices.get(i);
+            names[i] = (n.contains("gb") ? "British · " : n.contains("us") ? "American · " : n.contains("au") ? "Australian · " : "")
+                    + n + (n.equals(app.speaker.voiceName) ? "  (current)" : "");
+        }
+        Ui.dialog(act).setTitle("Voice (tap to hear it)").setItems(names, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int which) {
+                app.prefs.setVoiceName(voices.get(which));
+                app.speaker.useVoice(voices.get(which));
+                app.speaker.say(app.formal("This is how I shall sound."), 2);
+            }
+        }).show();
+    }
+
     private void pickBluetooth() {
         if (!NetTransports.hasBtPermission(act)) { askPermissions(); return; }
         final List<String[]> l = NetTransports.pairedAdapters(act);
@@ -220,7 +273,6 @@ public class SettingsPage extends Page {
 
     private void askPermissions() {
         List<String> p = new ArrayList<String>();
-        p.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 31) p.add(Manifest.permission.BLUETOOTH_CONNECT);
         if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
         act.requestPermissions(p.toArray(new String[0]), 1);

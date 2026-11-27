@@ -69,7 +69,8 @@ public class TruckView extends View {
         angle %= 360;
 
         float groundH = 40;
-        float s = Math.min(getWidth() / IMG_W, getHeight() / (IMG_H + groundH));
+        // 0.88: a touch smaller than the space allows, so the snorkel and cab clear the dial labels above
+        float s = 0.88f * Math.min(getWidth() / IMG_W, getHeight() / (IMG_H + groundH));
         float ox = (getWidth() - IMG_W * s) / 2f;
         float oy = getHeight() - (IMG_H + groundH) * s;
         float gy = oy + 531 * s;                            // tire contact line

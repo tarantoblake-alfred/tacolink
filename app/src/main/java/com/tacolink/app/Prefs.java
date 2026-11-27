@@ -22,6 +22,12 @@ public final class Prefs {
 
     public boolean voiceAlerts() { return sp.getBoolean("voice", true); }
     public void setVoiceAlerts(boolean v) { sp.edit().putBoolean("voice", v).apply(); }
+    public String voiceName() { return sp.getString("voice_name", ""); }
+    public void setVoiceName(String v) { sp.edit().putString("voice_name", v).apply(); }
+    /** Address the driver as "Sir" in spoken alerts. */
+    public boolean formal() { return sp.getBoolean("formal", true); }
+    public void setFormal(boolean v) { sp.edit().putBoolean("formal", v).apply(); }
+
     public boolean towMode() { return sp.getBoolean("tow_mode", false); }
     public void setTowMode(boolean v) { sp.edit().putBoolean("tow_mode", v).apply(); }
     public boolean setupDone() { return sp.getBoolean("setup_done", false); }
@@ -37,11 +43,14 @@ public final class Prefs {
         p.dirtRoads = sp.getBoolean("cond_dirt", p.dirtRoads);
         p.saltRoads = sp.getBoolean("cond_salt", p.saltRoads);
         p.towing = sp.getBoolean("cond_tow", p.towing);
+        p.speedWarnOn = sp.getBoolean("speed_warn", p.speedWarnOn);
+        p.speedWarnMph = sp.getInt("speed_warn_mph", p.speedWarnMph);
     }
 
     public void saveFrom(TruckProfile p) {
         sp.edit().putString("tire", p.actualTire).putString("stock_tire", p.stockTire)
                 .putString("axle", Double.toString(p.axleRatio)).putBoolean("tow_pkg", p.towPackage)
-                .putBoolean("cond_dirt", p.dirtRoads).putBoolean("cond_salt", p.saltRoads).putBoolean("cond_tow", p.towing).apply();
+                .putBoolean("cond_dirt", p.dirtRoads).putBoolean("cond_salt", p.saltRoads).putBoolean("cond_tow", p.towing)
+                .putBoolean("speed_warn", p.speedWarnOn).putInt("speed_warn_mph", p.speedWarnMph).apply();
     }
 }

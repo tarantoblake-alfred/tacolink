@@ -20,6 +20,11 @@ public class TruckProfile {
     public double fuelTankGal = 21.1;
     public double towingCapacityLb = 6500;   // with towing package; 3500 without (Owner's Manual p. 465)
     public boolean towPackage = true;
+    /** Toyo Open Country C/T LT285/75R16 116/113Q: Q = 99 mph. */
+    public int tireSpeedRatingMph = 99;
+    /** Speak a warning above this true speed (defaults to the tire rating; can be set lower). */
+    public int speedWarnMph = 99;
+    public boolean speedWarnOn = true;
 
     // Service conditions (Toyota "special operating conditions")
     public boolean dirtRoads = true;

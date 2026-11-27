@@ -91,7 +91,7 @@ public class DashPage extends Page {
             }
         });
         popup.addView(close);
-        txt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { act.show(2); } });
+        txt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { act.show(3); } });
         popup.setVisibility(View.GONE);
         return popup;
     }

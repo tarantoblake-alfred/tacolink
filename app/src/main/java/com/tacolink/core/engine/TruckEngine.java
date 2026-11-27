@@ -89,6 +89,11 @@ public class TruckEngine {
     public volatile String lastFreezeFrame = "";
     private final Set<String> seenCodes = new LinkedHashSet<String>();
 
+    /** True while the Diagnostics page is open: every supported reading is polled. */
+    public volatile boolean diagMode = false;
+    /** PIDs this truck supports (mode 01), known after connecting. */
+    public volatile List<Integer> supportedPids = new ArrayList<Integer>();
+
     // Requests from the UI
     private volatile boolean wantCodeScan = false, wantMode06 = false, wantClear = false;
     private volatile CaptureRequest wantCapture;
@@ -298,6 +303,15 @@ public class TruckEngine {
         List<String> fast = groups(new int[]{0x0C, 0x0D, 0x04, 0x11, 0x10, 0x44});
         List<String> medium = groups(new int[]{0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x42, 0x0E, 0x15, 0x19, 0x34, 0x38, 0x49});
         List<String> slow = groups(new int[]{0x2F, 0x46, 0x33, 0x3C, 0x3D, 0x1F, 0x31, 0x43});
+        java.util.Set<Integer> routine = new java.util.HashSet<Integer>(java.util.Arrays.asList(0x0C, 0x0D, 0x04, 0x11, 0x10, 0x44,
+                0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x42, 0x0E, 0x15, 0x19, 0x34, 0x38, 0x49, 0x2F, 0x46, 0x33, 0x3C, 0x3D, 0x1F, 0x31, 0x43));
+        List<Integer> extra = new ArrayList<Integer>();
+        for (int pid : supported) if (pid % 0x20 != 0 && pid != 0x01 && !routine.contains(pid)) extra.add(pid);
+        int[] extraArr = new int[extra.size()];
+        for (int i = 0; i < extraArr.length; i++) extraArr[i] = extra.get(i);
+        List<String> diag = groups(extraArr);
+        supportedPids = new ArrayList<Integer>(supported);
+        long lastDiag = 0;
 
         long lastMedium = 0, lastSlow = 0, lastAtf = 0, lastCodes = 0, lastMode06 = clock.now() - 15 * 60000L + 5 * 60000L;
         long lastCycle = clock.now();
@@ -318,6 +332,12 @@ public class TruckEngine {
                 lastSlow = now;
             }
             if (enhancedFailures < 10 && now - lastAtf >= 3000) { pollEnhanced(obd, now); lastAtf = now; }
+            if (diagMode && now - lastDiag >= 2500) {
+                for (String req : slow) pollMode01(obd, req, now);
+                for (String req : diag) pollMode01(obd, req, now);
+                lastDiag = now;
+                if (now - lastMode06 > 60000) { wantMode06 = true; }
+            }
 
             if (!gotAny) {
                 silentCycles++;
@@ -411,6 +431,10 @@ public class TruckEngine {
             }
             Pids.Pid def = Pids.ALL.get(pid);
             if (def != null && e.getValue().length >= def.len) live.put(def.sig, def.dec.decode(e.getValue()), now);
+            else if (def == null && e.getValue().length > 0) {
+                int[] v = e.getValue();
+                live.put(String.format("pid_%02X", pid), v.length >= 2 ? v[0] * 256 + v[1] : v[0], now);   // raw, for Diagnostics
+            }
         }
         return !m.isEmpty();
     }
@@ -459,6 +483,9 @@ public class TruckEngine {
         }
         wasRunning = isRunning;
 
+        health.speedWarnOn = profile.speedWarnOn;
+        health.speedLimitMph = profile.speedWarnMph;
+        health.tireRatingMph = profile.tireSpeedRatingMph;
         fuel.update(live, now, dt);
         // The rules are designed around ~1 Hz updates (and the learned baselines assume it).
         if (now - lastHealthMs < 1000) return;
@@ -470,16 +497,27 @@ public class TruckEngine {
 
         for (Finding f : health.takeNewlyRaised()) {
             store.logEvent(now, "finding", f.severity.label + ": " + f.title);
-            boolean pendingCode = f.id.startsWith("pend:");
-            if (f.severity.ordinal() >= Finding.Severity.WARNING.ordinal() || pendingCode) {
-                speak(f.id, f.spoken.length() > 0 ? f.spoken : f.title,
-                        f.severity == Finding.Severity.CRITICAL ? 2 : 1, 0);
-            }
+            announce(f, now);
         }
-        // Repeat critical alerts every 5 minutes while they last
-        for (Finding f : health.active()) {
-            if (f.severity == Finding.Severity.CRITICAL) speak(f.id, f.spoken.length() > 0 ? f.spoken : f.title, 2, 300000);
-        }
+    }
+
+    private final Map<String, Integer> spokenSeverity = new HashMap<String, Integer>();
+
+    /**
+     * Every new issue is spoken once, when it appears, and then only listed on screen. It's spoken again only if it
+     * gets worse, or if it comes back after being gone a while (2 minutes for the speed warning, 30 for others).
+     */
+    private void announce(Finding f, long now) {
+        if (!voiceAlerts || listener == null) return;
+        Long last = spokenAt.get("f:" + f.id);
+        Integer lastSev = spokenSeverity.get(f.id);
+        long quiet = "speed".equals(f.id) ? 120000L : 1800000L;
+        boolean worse = lastSev == null || f.severity.ordinal() > lastSev;
+        if (last != null && !worse && now - last < quiet) return;
+        spokenAt.put("f:" + f.id, now);
+        spokenSeverity.put(f.id, f.severity.ordinal());
+        String text = f.spoken.length() > 0 ? f.spoken : f.title + ".";
+        listener.onSpeak(text, f.severity == Finding.Severity.CRITICAL ? 2 : f.severity == Finding.Severity.INFO ? 0 : 1);
     }
 
     private void speak(String key, String text, int priority, long repeatMs) {

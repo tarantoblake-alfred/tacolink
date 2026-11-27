@@ -14,9 +14,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -30,7 +27,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.tacolink.core.analysis.Finding;
-import com.tacolink.core.engine.QueryEngine;
 import com.tacolink.core.engine.TruckEngine;
 import com.tacolink.core.service.ServiceRecord;
 
@@ -50,13 +46,13 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
     private final List<android.widget.ImageView> navIcons = new ArrayList<android.widget.ImageView>();
     private final List<TextView> navLabels = new ArrayList<TextView>();
     private static final int[] NAV_ICONS = {com.tacolink.R.drawable.ic_dash, com.tacolink.R.drawable.ic_health,
-            com.tacolink.R.drawable.ic_service, com.tacolink.R.drawable.ic_fuel, com.tacolink.R.drawable.ic_settings};
+            com.tacolink.R.drawable.ic_diag, com.tacolink.R.drawable.ic_service, com.tacolink.R.drawable.ic_fuel,
+            com.tacolink.R.drawable.ic_settings};
     private android.widget.ImageView alertIcon;
     private FrameLayout content;
     private Page current;
     private TextView statusText, alertText;
     private View statusDot;
-    private SpeechRecognizer recognizer;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         public void run() { onTruckData(); handler.postDelayed(this, 1000); }
@@ -73,6 +69,7 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
 
         pages.add(new DashPage(this));
         pages.add(new HealthPage(this));
+        pages.add(new DiagPage(this));
         pages.add(new ServicePage(this));
         pages.add(new FuelPage(this));
         pages.add(new SettingsPage(this));
@@ -89,15 +86,6 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
             LinearLayout item = navItem(NAV_ICONS[i], pages.get(i).title(), new View.OnClickListener() { public void onClick(View v) { show(idx); } });
             rail.addView(item, railParams());
         }
-        View sep = new View(this);
-        sep.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-        sp.setMargins(dp(14), dp(6), dp(14), dp(6));
-        rail.addView(sep, sp);
-        LinearLayout ask = navItem(com.tacolink.R.drawable.ic_ask, "Ask", new View.OnClickListener() { public void onClick(View v) { ask(); } });
-        navItems.remove(ask);
-        ask.setBackground(Ui.framed(this, Ui.ACCENT_BG, Ui.ACCENT_LINE, 12));
-        rail.addView(ask, railParams());
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(112), LinearLayout.LayoutParams.MATCH_PARENT);
         rp.setMargins(dp(8), dp(8), dp(6), dp(8));
         root.addView(rail, rp);
@@ -163,7 +151,9 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
     int dp(float v) { return Ui.dp(this, v); }
 
     void show(int idx) {
+        if (current != null && current != pages.get(idx)) current.onHidden();
         current = pages.get(idx);
+        current.onShown();
         content.removeAllViews();
         View v = current.view();
         if (v.getParent() != null) ((FrameLayout) v.getParent()).removeView(v);
@@ -266,7 +256,6 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
 
     private void askPermissions() {
         List<String> p = new ArrayList<String>();
-        p.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 31) p.add(Manifest.permission.BLUETOOTH_CONNECT);
         if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
         requestPermissions(p.toArray(new String[0]), 1);
@@ -286,67 +275,6 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
                         if (!Double.isNaN(m)) app.engine().setOdometer(m);
                     }
                 }).setNegativeButton("Cancel", null).show();
-    }
-
-    // ---- voice questions ----
-
-    private void ask() {
-        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-        if (mic && SpeechRecognizer.isRecognitionAvailable(this)) {
-            listen();
-        } else {
-            typedQuestion(mic ? "Speech recognition isn't installed on this head unit, so type your question." : null);
-        }
-    }
-
-    private void listen() {
-        if (recognizer == null) recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-        final AlertDialog listening = Ui.dialog(this).setTitle("Listening...")
-                .setMessage("Try: \"Why is the engine light on?\", \"What's my oil life?\", \"Transmission temp?\", \"How far can I go?\"")
-                .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { recognizer.cancel(); }
-                }).show();
-        recognizer.setRecognitionListener(new RecognitionListener() {
-            public void onReadyForSpeech(Bundle p) { }
-            public void onBeginningOfSpeech() { }
-            public void onRmsChanged(float v) { }
-            public void onBufferReceived(byte[] b) { }
-            public void onEndOfSpeech() { }
-            public void onPartialResults(Bundle p) { }
-            public void onEvent(int t, Bundle p) { }
-            public void onError(int error) {
-                listening.dismiss();
-                typedQuestion("Didn't catch that (or speech recognition needs internet on this unit). You can type instead.");
-            }
-            public void onResults(Bundle r) {
-                listening.dismiss();
-                ArrayList<String> l = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (l != null && !l.isEmpty()) answer(l.get(0));
-            }
-        });
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
-        i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-        recognizer.startListening(i);
-    }
-
-    private void typedQuestion(String note) {
-        final EditText q = Ui.input(this, "Ask about your truck", "", false);
-        LinearLayout f = Ui.vbox(this);
-        f.setPadding(dp(20), dp(10), dp(20), dp(10));
-        if (note != null) f.addView(Ui.text(this, note, 14, Ui.MUTED, false));
-        f.addView(q);
-        Ui.dialog(this).setTitle("Ask TacoLink").setView(f)
-                .setPositiveButton("Ask", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { answer(q.getText().toString()); }
-                }).setNegativeButton("Cancel", null).show();
-    }
-
-    private void answer(String question) {
-        String a = new QueryEngine(app.engine()).answer(question);
-        app.speaker.say(a, 1);
-        Ui.dialog(this).setTitle("“" + question + "”").setMessage(a).setPositiveButton("OK", null).show();
     }
 
     // ---- files ----
@@ -382,7 +310,6 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
 
     @Override
     protected void onDestroy() {
-        if (recognizer != null) recognizer.destroy();
         super.onDestroy();
     }
 }

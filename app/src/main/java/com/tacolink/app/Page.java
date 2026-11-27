@@ -23,6 +23,10 @@ public abstract class Page {
     protected abstract View build();
     public abstract void refresh();
 
+    /** Called when the page becomes visible / is left. */
+    public void onShown() {}
+    public void onHidden() {}
+
     public View view() {
         if (root == null) root = build();
         return root;

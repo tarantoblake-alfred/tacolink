@@ -171,7 +171,7 @@ public class CoreSelfTest {
         check("pending P0171 found", hasId(bad.findings, "pend:P0171"), names(bad.findings));
         check("hot transmission found", hasId(bad.findings, "atf_hot") || hasId(bad.findings, "atf_warm"), names(bad.findings));
         check("catalyst bank 2 margin flagged", hasId(bad.findings, "cat_margin"), names(bad.findings));
-        check("spoken alerts produced, not nagging", bad.spoken.size() >= 2 && bad.spoken.size() <= 10, bad.spoken.size() + " alerts");
+        check("each new issue spoken once, not nagging", bad.spoken.size() >= 4 && bad.spoken.size() <= 8, bad.spoken.size() + " alerts: " + bad.spoken);
         System.out.println("  Spoken: " + bad.spoken);
         System.out.println("  Q: why is the engine light on?  A: " + bad.answers.get(0));
         System.out.println("  Q: what's my oil life?           A: " + bad.answers.get(1));
@@ -179,6 +179,41 @@ public class CoreSelfTest {
         System.out.println("  Q: transmission temp?            A: " + bad.answers.get(3));
         System.out.println("  Q: how fast am I going?          A: " + bad.answers.get(4));
         System.out.println("  --- What do I do now: " + (trim == null ? "" : "\n" + indent(trim.toText())));
+
+        System.out.println("== Speed warning and diagnostics");
+        {
+            com.tacolink.core.analysis.Baseline bl = new com.tacolink.core.analysis.Baseline();
+            com.tacolink.core.analysis.HealthMonitor hm = new com.tacolink.core.analysis.HealthMonitor(bl);
+            com.tacolink.core.vehicle.LiveData ld = new com.tacolink.core.vehicle.LiveData();
+            long t0 = 1000000;
+            for (int i = 0; i < 6; i++) {
+                long tt = t0 + i * 1000;
+                ld.put(Sig.RPM, 3200, tt); ld.put(Sig.SPEED, Units.mphToKmh(102), tt);
+                hm.update(ld, tt);
+            }
+            List<Finding> raised = hm.takeNewlyRaised();
+            Finding sp = byId(hm.active(), "speed");
+            check("speed warning over 99 mph", sp != null && sp.spoken.startsWith("Sir, slow down"), sp == null ? names(hm.active()) : sp.spoken);
+            for (int i = 6; i < 30; i++) { long tt = t0 + i * 1000; ld.put(Sig.RPM, 3200, tt); ld.put(Sig.SPEED, Units.mphToKmh(102), tt); hm.update(ld, tt); }
+            check("speed warning raised only once while speeding", hm.takeNewlyRaised().isEmpty() && raised.size() == 1, null);
+            for (int i = 30; i < 33; i++) { long tt = t0 + i * 1000; ld.put(Sig.RPM, 2500, tt); ld.put(Sig.SPEED, Units.mphToKmh(70), tt); hm.update(ld, tt); }
+            check("speed warning clears when slower", byId(hm.active(), "speed") == null, null);
+            hm.speedLimitMph = 80;
+            for (int i = 33; i < 40; i++) { long tt = t0 + i * 1000; ld.put(Sig.RPM, 2900, tt); ld.put(Sig.SPEED, Units.mphToKmh(84), tt); hm.update(ld, tt); }
+            Finding sp2 = byId(hm.active(), "speed");
+            check("custom 80 mph limit", sp2 != null && sp2.spoken.contains("80 mile per hour"), sp2 == null ? "" : sp2.spoken);
+
+            ld.put(Sig.ECT, 88, t0 + 40000); ld.put(Sig.RPM, 690, t0 + 40000); ld.put(Sig.SPEED, 0, t0 + 40000);
+            ld.put(Sig.LTFT1, 16.4, t0 + 40000); ld.put(Sig.LTFT2, 2.0, t0 + 40000); ld.put(Sig.MAF, 3.4, t0 + 40000);
+            List<com.tacolink.core.analysis.DiagCatalog.Row> rows = com.tacolink.core.analysis.DiagCatalog.rows(
+                    java.util.Arrays.asList(0x01, 0x05, 0x07, 0x09, 0x0C, 0x10, 0x20, 0x5A), ld, t0 + 40000);
+            check("diagnostics flags lean bank 1 first", rows.get(0).pid == 0x07 && rows.get(0).flag != com.tacolink.core.analysis.DiagCatalog.Flag.OK,
+                    rows.get(0).name + " " + rows.get(0).flag);
+            check("diagnostics: idle rpm OK", rowFor(rows, 0x0C).flag == com.tacolink.core.analysis.DiagCatalog.Flag.OK, rowFor(rows, 0x0C).note);
+            check("diagnostics: coolant in F", rowFor(rows, 0x05).value.equals("190 °F"), rowFor(rows, 0x05).value);
+            check("diagnostics: unknown PID listed raw", rowFor(rows, 0x5A) != null && rowFor(rows, 0x5A).name.equals("PID 5A"), null);
+            check("diagnostics: bitmaps hidden", rowFor(rows, 0x20) == null && rowFor(rows, 0x01) == null, null);
+        }
 
         System.out.println("== Simulated drive: thermostat stuck open");
         SimulatedTruck.Faults th = new SimulatedTruck.Faults();
@@ -261,6 +296,10 @@ public class CoreSelfTest {
 
     static MaintenancePlanner.Due find(List<MaintenancePlanner.Due> l, String id) {
         for (MaintenancePlanner.Due d : l) if (d.item.id.equals(id)) return d;
+        return null;
+    }
+    static com.tacolink.core.analysis.DiagCatalog.Row rowFor(List<com.tacolink.core.analysis.DiagCatalog.Row> l, int pid) {
+        for (com.tacolink.core.analysis.DiagCatalog.Row r : l) if (r.pid == pid) return r;
         return null;
     }
     static boolean hasId(List<Finding> l, String id) { return byId(l, id) != null; }

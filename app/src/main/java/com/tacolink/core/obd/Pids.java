@@ -61,6 +61,31 @@ public final class Pids {
         add(0x46, Sig.AMBIENT, 1, new Decoder() { public double decode(int[] d) { return d[0] - 40; } });
         add(0x49, Sig.PEDAL, 1, new Decoder() { public double decode(int[] d) { return d[0] * 100.0 / 255; } });
 
+        // Extra readings, polled only while the Diagnostics page is open
+        Decoder rawA = new Decoder() { public double decode(int[] d) { return d[0]; } };
+        Decoder pctA = new Decoder() { public double decode(int[] d) { return d[0] * 100.0 / 255; } };
+        Decoder wordAB = new Decoder() { public double decode(int[] d) { return d[0] * 256 + d[1]; } };
+        Decoder o2v = new Decoder() { public double decode(int[] d) { return d[0] / 200.0; } };
+        Decoder catT = new Decoder() { public double decode(int[] d) { return (d[0] * 256 + d[1]) / 10.0 - 40; } };
+        add(0x03, "pid_03", 2, rawA);                                   // fuel system status
+        add(0x0A, "pid_0A", 1, new Decoder() { public double decode(int[] d) { return d[0] * 3; } });
+        add(0x12, "pid_12", 1, rawA);
+        add(0x13, "pid_13", 1, rawA);
+        add(0x14, "pid_14", 2, o2v); add(0x16, "pid_16", 2, o2v); add(0x17, "pid_17", 2, o2v);
+        add(0x18, "pid_18", 2, o2v); add(0x1A, "pid_1A", 2, o2v); add(0x1B, "pid_1B", 2, o2v);
+        add(0x1C, "pid_1C", 1, rawA);
+        add(0x21, "pid_21", 2, wordAB);
+        add(0x2C, "pid_2C", 1, pctA);
+        add(0x2D, "pid_2D", 1, new Decoder() { public double decode(int[] d) { return (d[0] - 128) * 100.0 / 128; } });
+        add(0x2E, "pid_2E", 1, pctA);
+        add(0x30, "pid_30", 1, rawA);
+        add(0x32, "pid_32", 2, new Decoder() { public double decode(int[] d) { int v = d[0] * 256 + d[1]; if (v >= 0x8000) v -= 0x10000; return v / 4.0; } });
+        add(0x3E, "pid_3E", 2, catT); add(0x3F, "pid_3F", 2, catT);
+        add(0x45, "pid_45", 1, pctA); add(0x47, "pid_47", 1, pctA); add(0x48, "pid_48", 1, pctA);
+        add(0x4A, "pid_4A", 1, pctA); add(0x4B, "pid_4B", 1, pctA); add(0x4C, "pid_4C", 1, pctA);
+        add(0x4D, "pid_4D", 2, wordAB); add(0x4E, "pid_4E", 2, wordAB);
+        add(0x51, "pid_51", 1, rawA);
+
         // Byte lengths for all PIDs that may appear in responses (SAE J1979).
         int[][] lens = {
             {0x00,4},{0x01,4},{0x02,2},{0x03,2},{0x04,1},{0x05,1},{0x06,1},{0x07,1},{0x08,1},{0x09,1},{0x0A,1},{0x0B,1},

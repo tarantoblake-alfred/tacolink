@@ -39,7 +39,7 @@ public class TacoApp extends Application implements TruckEngine.Listener {
         db = new SqlStore(this);
         profile = new TruckProfile();
         prefs.loadInto(profile);
-        speaker = new Speaker(this);
+        speaker = new Speaker(this, prefs);
         buildEngine();
         new Thread(new Runnable() { public void run() { db.prune(System.currentTimeMillis()); } }).start();
     }
@@ -89,7 +89,15 @@ public class TacoApp extends Application implements TruckEngine.Listener {
     }
 
     @Override
-    public void onSpeak(String text, int priority) { speaker.say(text, priority); }
+    public void onSpeak(String text, int priority) { speaker.say(formal(text), priority); }
+
+    /** "Coolant is running hot..." becomes "Sir, coolant is running hot..." when the formal option is on. */
+    String formal(String text) {
+        if (!prefs.formal() || text == null || text.startsWith("Sir")) return text;
+        String t = text.startsWith("Warning. ") ? text.substring(9) : text;
+        boolean keepCap = t.length() > 1 && Character.isUpperCase(t.charAt(1));   // acronyms like "A C" or codes
+        return "Sir, " + (keepCap ? t : Character.toLowerCase(t.charAt(0)) + t.substring(1));
+    }
 
     @Override
     public void onData() {

@@ -50,6 +50,12 @@ public class HealthMonitor {
 
     public List<Diag.TestResult> lastMode06 = new ArrayList<Diag.TestResult>();
 
+    /** Speed warning settings (set by the engine from the truck profile). */
+    public volatile double speedLimitMph = 99;
+    public volatile int tireRatingMph = 99;
+    public volatile boolean speedWarnOn = true;
+    private long overSinceMs = 0;
+
     public HealthMonitor(Baseline baseline) {
         this.baseline = baseline;
     }
@@ -100,6 +106,7 @@ public class HealthMonitor {
         double load = d.get(Sig.LOAD, now, fresh);
         double throttle = d.get(Sig.THROTTLE, now, fresh);
 
+        checkSpeed(speed, now);
         boolean running = !Double.isNaN(rpm) && rpm > 400;
         if (!running) {
             runningSinceMs = 0; cruiseSinceMs = 0; idleSinceMs = 0;
@@ -476,6 +483,27 @@ public class HealthMonitor {
                     .say("Fuel is low. About " + (Double.isNaN(range) ? "" : Math.round(range) + " miles left.")), now);
         } else if (lvl > 15) {
             clear("low_fuel");
+        }
+    }
+
+    private void checkSpeed(double kmh, long now) {
+        if (!speedWarnOn || Double.isNaN(kmh)) { clear("speed"); overSinceMs = 0; return; }
+        double mph = Units.kmhToMph(kmh);
+        if (mph > speedLimitMph) {
+            if (overSinceMs == 0) overSinceMs = now;
+            if (now - overSinceMs >= 3000 && !active.containsKey("speed")) {
+                boolean rating = speedLimitMph >= tireRatingMph;
+                raise(new Finding("speed", Finding.Severity.WARNING, rating ? "Over the tires' speed rating" : "Over your speed limit")
+                        .detail(String.format(Locale.US, "True speed %.0f mph (the dash reads lower with the bigger tires). %s",
+                                mph, rating ? "Your Toyo Open Country C/Ts are Q-rated: 99 mph maximum." : "You set a warning at " + Math.round(speedLimitMph) + " mph in Settings."))
+                        .drive(Finding.Drive.GENTLE)
+                        .step("Ease off until you're back under " + Math.round(speedLimitMph) + " mph")
+                        .say(rating ? "Sir, slow down. The tires are not rated for this speed."
+                                : "Sir, you are over your " + Math.round(speedLimitMph) + " mile per hour limit."), now);
+            }
+        } else {
+            overSinceMs = 0;
+            if (mph < speedLimitMph - 3) clear("speed");
         }
     }
 
