@@ -1,0 +1,47 @@
+package com.tacolink.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import com.tacolink.core.vehicle.TruckProfile;
+
+/** User settings (connection, truck details, alert options). */
+public final class Prefs {
+    public static final String MODE_AUTO = "auto", MODE_USB = "usb", MODE_BT = "bt", MODE_WIFI = "wifi", MODE_DEMO = "demo";
+
+    private final SharedPreferences sp;
+
+    public Prefs(Context c) { sp = c.getSharedPreferences("tacolink", Context.MODE_PRIVATE); }
+
+    public String mode() { return sp.getString("mode", MODE_AUTO); }
+    public void setMode(String m) { sp.edit().putString("mode", m).apply(); }
+    public String btAddress() { return sp.getString("bt_addr", ""); }
+    public void setBtAddress(String a) { sp.edit().putString("bt_addr", a).apply(); }
+    public String wifiHost() { return sp.getString("wifi_host", "192.168.0.10:35000"); }
+    public void setWifiHost(String h) { sp.edit().putString("wifi_host", h).apply(); }
+
+    public boolean voiceAlerts() { return sp.getBoolean("voice", true); }
+    public void setVoiceAlerts(boolean v) { sp.edit().putBoolean("voice", v).apply(); }
+    public boolean towMode() { return sp.getBoolean("tow_mode", false); }
+    public void setTowMode(boolean v) { sp.edit().putBoolean("tow_mode", v).apply(); }
+    public boolean setupDone() { return sp.getBoolean("setup_done", false); }
+    public void setSetupDone(boolean v) { sp.edit().putBoolean("setup_done", v).apply(); }
+    public boolean autoStart() { return sp.getBoolean("auto_start", true); }
+    public void setAutoStart(boolean v) { sp.edit().putBoolean("auto_start", v).apply(); }
+
+    public void loadInto(TruckProfile p) {
+        p.actualTire = sp.getString("tire", p.actualTire);
+        p.stockTire = sp.getString("stock_tire", p.stockTire);
+        p.axleRatio = Double.parseDouble(sp.getString("axle", Double.toString(p.axleRatio)));
+        p.towPackage = sp.getBoolean("tow_pkg", p.towPackage);
+        p.dirtRoads = sp.getBoolean("cond_dirt", p.dirtRoads);
+        p.saltRoads = sp.getBoolean("cond_salt", p.saltRoads);
+        p.towing = sp.getBoolean("cond_tow", p.towing);
+    }
+
+    public void saveFrom(TruckProfile p) {
+        sp.edit().putString("tire", p.actualTire).putString("stock_tire", p.stockTire)
+                .putString("axle", Double.toString(p.axleRatio)).putBoolean("tow_pkg", p.towPackage)
+                .putBoolean("cond_dirt", p.dirtRoads).putBoolean("cond_salt", p.saltRoads).putBoolean("cond_tow", p.towing).apply();
+    }
+}

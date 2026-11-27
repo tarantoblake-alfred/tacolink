@@ -1,0 +1,271 @@
+package com.tacolink.test;
+
+import com.tacolink.core.analysis.DashStatus;
+import com.tacolink.core.analysis.DtcKnowledge;
+import com.tacolink.core.analysis.Finding;
+import com.tacolink.core.engine.MemoryStore;
+import com.tacolink.core.engine.QueryEngine;
+import com.tacolink.core.engine.TruckEngine;
+import com.tacolink.core.obd.Diag;
+import com.tacolink.core.obd.ObdClient;
+import com.tacolink.core.obd.Pids;
+import com.tacolink.core.obd.ToyotaPids;
+import com.tacolink.core.obd.Transport;
+import com.tacolink.core.service.MaintenancePlanner;
+import com.tacolink.core.service.ServiceRecord;
+import com.tacolink.core.sim.SimulatedTruck;
+import com.tacolink.core.vehicle.GearEstimator;
+import com.tacolink.core.vehicle.Sig;
+import com.tacolink.core.vehicle.TruckProfile;
+import com.tacolink.core.vehicle.Units;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
+/** Plain-Java test runner for the core (no JUnit available in this workspace). */
+public class CoreSelfTest {
+    static int passed = 0, failed = 0;
+
+    static void check(String name, boolean ok, String info) {
+        if (ok) passed++; else failed++;
+        System.out.println((ok ? "  PASS " : "  FAIL ") + name + (info == null ? "" : "  [" + info + "]"));
+    }
+
+    static boolean near(double a, double b, double tol) { return Math.abs(a - b) <= tol; }
+
+    public static void main(String[] args) throws Exception {
+        System.out.println("== Protocol parsing");
+        ObdClient c = new ObdClient(null);
+        Map<Integer, byte[]> r = c.parse(Arrays.asList("7E8064100BE3FA81300"));
+        check("single frame no spaces", r.containsKey(0x7E8) && ObdClient.bytesToHex(r.get(0x7E8)).equals("4100BE3FA813"), ObdClient.bytesToHex(r.get(0x7E8)));
+        r = c.parse(Arrays.asList("7E8 10 0D 41 0C 1A F8 0D 32", "7E8 21 05 7B 04 3F 11 23 00"));
+        byte[] p = r.get(0x7E8);
+        check("multi frame with spaces", p != null && p.length == 13, p == null ? "null" : ObdClient.bytesToHex(p));
+        Map<Integer, int[]> m = Pids.splitMode01(p);
+        check("split multi-PID response", m.size() == 5 && m.containsKey(0x0C) && m.containsKey(0x11), m.keySet().toString());
+        check("rpm decode", near(Pids.ALL.get(0x0C).dec.decode(m.get(0x0C)), 1726, 0.1), "" + Pids.ALL.get(0x0C).dec.decode(m.get(0x0C)));
+        r = c.parse(Arrays.asList("NO DATA"));
+        check("NO DATA handled", r.isEmpty() && c.noDataCount == 1, null);
+        r = c.parse(Arrays.asList("7E8064100BE3FA813", "7E9064100980000013"));
+        check("two ECUs answer", r.size() == 2, r.keySet().toString());
+
+        System.out.println("== Codes, readiness, mode 06");
+        List<String> dtcs = Diag.parseDtcs(new byte[]{0x43, 0x03, 0x01, 0x71, 0x03, 0x02, (byte) 0xC1, 0x00});
+        check("DTC decode", dtcs.equals(Arrays.asList("P0171", "P0302", "U0100")), dtcs.toString());
+        Diag.Readiness rd = Diag.parseReadiness(new int[]{0x81, 0x07, 0x65, 0x21});
+        check("readiness MIL + count", rd.mil && rd.dtcCount == 1, null);
+        check("readiness incomplete", rd.incompleteCount() == 2, "" + rd.incompleteCount());
+        byte[] m06 = {0x46, (byte) 0xA4, 0x0B, 0x24, 0x00, 0x12, 0x00, 0x00, (byte) 0xFF, (byte) 0xFF,
+                0x21, (byte) 0x80, 0x01, 0x00, (byte) 0xF0, 0x00, 0x00, 0x01, 0x2C};
+        List<Diag.TestResult> tr = Diag.parseMode06(m06);
+        check("mode 06 parse", tr.size() == 2 && tr.get(0).value == 18 && tr.get(1).passed(), null);
+        check("mode 06 margin near limit", tr.get(1).margin() < 0.25, "" + tr.get(1).margin());
+        check("DTC knowledge size", DtcKnowledge.size() > 90, "" + DtcKnowledge.size());
+        check("generic DTC fallback", DtcKnowledge.lookup("P1349").title.contains("Toyota-specific"), DtcKnowledge.lookup("P1349").title);
+
+        System.out.println("== Dash colours");
+        check("coolant 210F green", DashStatus.coolant(Units.fToC(210)) == DashStatus.Level.OK, null);
+        check("coolant 221F yellow", DashStatus.coolant(Units.fToC(221)) == DashStatus.Level.CAUTION, null);
+        check("coolant 230F red", DashStatus.coolant(Units.fToC(230)) == DashStatus.Level.DANGER, null);
+        check("ATF 200F green", DashStatus.atf(Units.fToC(200)) == DashStatus.Level.OK, null);
+        check("ATF 215F yellow", DashStatus.atf(Units.fToC(215)) == DashStatus.Level.CAUTION, null);
+        check("ATF 231F red", DashStatus.atf(Units.fToC(231)) == DashStatus.Level.DANGER, null);
+        check("14.1V running green", DashStatus.voltage(14.1, true) == DashStatus.Level.OK, null);
+        check("13.2V running yellow", DashStatus.voltage(13.2, true) == DashStatus.Level.CAUTION, null);
+        check("12.7V running red", DashStatus.voltage(12.7, true) == DashStatus.Level.DANGER, null);
+        check("15.2V running red", DashStatus.voltage(15.2, true) == DashStatus.Level.DANGER, null);
+        check("12.6V engine off green", DashStatus.voltage(12.6, false) == DashStatus.Level.OK, null);
+        java.util.List<Finding> fl = new ArrayList<Finding>();
+        check("health: nothing = green", DashStatus.health(fl).level == DashStatus.Level.OK && DashStatus.health(fl).headline.equals("All clear"), null);
+        fl.add(new Finding("low_fuel", Finding.Severity.INFO, "Low fuel"));
+        check("health: low fuel ignored", DashStatus.health(fl).level == DashStatus.Level.OK, null);
+        fl.add(new Finding("thermostat", Finding.Severity.WATCH, "Thermostat may be sticking open"));
+        DashStatus.Health h1 = DashStatus.health(fl);
+        check("health: one minor = yellow", h1.level == DashStatus.Level.CAUTION && h1.headline.startsWith("Thermostat"), h1.headline);
+        fl.add(new Finding("mis", Finding.Severity.WATCH, "Cylinder 3 is starting to misfire"));
+        DashStatus.Health h2 = DashStatus.health(fl);
+        check("health: two minor = red", h2.level == DashStatus.Level.DANGER && h2.headline.equals("2 issues"), h2.headline);
+        fl.clear(); fl.add(new Finding("chg", Finding.Severity.WARNING, "Charging voltage is low"));
+        check("health: one serious = red", DashStatus.health(fl).level == DashStatus.Level.DANGER, null);
+
+        System.out.println("== Truck profile");
+        double d285 = TruckProfile.tireDiameterIn("LT285/75R16"), d265 = TruckProfile.tireDiameterIn("P265/70R16");
+        check("285/75R16 diameter", near(d285, 32.83, 0.02), Units.f(d285, 2));
+        check("265/70R16 diameter", near(d265, 30.61, 0.02), Units.f(d265, 2));
+        TruckProfile prof = new TruckProfile();
+        check("speed correction ~7.3%", near(prof.speedCorrection(), 1.0726, 0.002), Units.f(prof.speedCorrection(), 4));
+        check("33x12.50R15 parse", near(TruckProfile.tireDiameterIn("33x12.50R15"), 33, 0.01), null);
+        ToyotaPids.Enhanced pan = ToyotaPids.GEN2_2006_2009.get(0);
+        byte[] atfResp = {0x61, (byte) 0xD9, 0, 0, 0, 0, 0x78, 0x00, 0x7E, 0x00};
+        check("ATF decode (raw/256-40)", near(pan.decode(atfResp), 80, 0.01), "" + pan.decode(atfResp));
+
+        GearEstimator ge = new GearEstimator(prof);
+        double kmh = 100;
+        double rpm5 = kmh * prof.rpmPerKmh(0.716 * 3.73);
+        for (int i = 0; i < 10; i++) ge.update(rpm5, kmh);
+        check("5th gear at 100 km/h", ge.gear == 5 && !ge.isLowRange(), "gear " + ge.gear + " rpm " + Math.round(rpm5));
+        ge.update(0, 0);
+        double rpmL2 = 20 * prof.rpmPerKmh(2.042 * 2.566 * 3.73);
+        for (int i = 0; i < 10; i++) ge.update(rpmL2, 20);
+        check("4LO detected in 2nd", ge.isLowRange() && ge.gear == 2, "gear " + ge.gear + " low " + ge.isLowRange());
+
+        System.out.println("== Maintenance planner");
+        long today = 20783; // 2026-11-26
+        java.util.List<com.tacolink.core.service.MaintenanceItem> items = com.tacolink.core.service.TacomaSchedule.items();
+        check("45 items in the list", items.size() == 45, "" + items.size());
+        List<ServiceRecord> hist = ServiceRecord.seed(today, 168000);
+        List<MaintenancePlanner.Due> plan = MaintenancePlanner.plan(items, hist, 168000, today, 1 | 4);
+        check("oil GOOD right after service", find(plan, "oil").status == MaintenancePlanner.Status.GOOD, find(plan, "oil").summary);
+        check("oil filter seeded too", find(plan, "oil_filter").status == MaintenancePlanner.Status.GOOD, null);
+        check("plugs not logged", find(plan, "plugs").status == MaintenancePlanner.Status.NOT_LOGGED, null);
+        check("ATF 30k/3yr with dirt roads", find(plan, "atf").item.interval(1)[0] == 30000, null);
+        check("ATF 60k/6yr otherwise", find(plan, "atf").item.interval(0)[0] == 60000, null);
+        plan = MaintenancePlanner.plan(items, hist, 172100, today + 60, 1);
+        check("oil OK (yellow) at 4,100 mi", find(plan, "oil").status == MaintenancePlanner.Status.OK, find(plan, "oil").summary);
+        check("due items sorted to the top", plan.get(0).status != MaintenancePlanner.Status.GOOD && plan.get(0).status != MaintenancePlanner.Status.NOT_LOGGED, plan.get(0).item.id);
+        plan = MaintenancePlanner.plan(items, hist, 173100, today + 90, 1);
+        check("oil SERVICE (red) past 5,000 mi", find(plan, "oil").status == MaintenancePlanner.Status.SERVICE, find(plan, "oil").summary);
+        plan = MaintenancePlanner.plan(items, hist, 169000, today + 190, 1);
+        check("oil SERVICE after 6 months", find(plan, "oil").status == MaintenancePlanner.Status.SERVICE, find(plan, "oil").summary);
+        List<ServiceRecord> hx = new ArrayList<ServiceRecord>(hist);
+        hx.add(new ServiceRecord(today + 190, 169000, "oil", "oil"));
+        plan = MaintenancePlanner.plan(items, hx, 169000, today + 190, 1);
+        check("back to GOOD once logged", find(plan, "oil").status == MaintenancePlanner.Status.GOOD, null);
+        hx.add(new ServiceRecord(today, 168000, "washer", "washer"));
+        check("washer OK at 6 days", find(MaintenancePlanner.plan(items, hx, 168000, today + 6, 1), "washer").status == MaintenancePlanner.Status.OK, null);
+        check("washer SERVICE at 7 days", find(MaintenancePlanner.plan(items, hx, 168000, today + 7, 1), "washer").status == MaintenancePlanner.Status.SERVICE, null);
+        ServiceRecord past = MaintenancePlanner.pastRecord("plugs", Double.NaN, today - 365, 168000, today);
+        check("past by date estimates mileage", past != null && near(past.odometer, 168000 - 365 * 33, 1), past == null ? "" : "" + past.odometer);
+        past = MaintenancePlanner.pastRecord("plugs", 150000, Long.MIN_VALUE, 168000, today);
+        check("past by mileage estimates date", past != null && past.epochDay == today - Math.round(18000 / 33.0), null);
+        check("past needs date or mileage", MaintenancePlanner.pastRecord("plugs", Double.NaN, Long.MIN_VALUE, 168000, today) == null, null);
+        check("interval text", find(plan, "oil").item.intervalText(0).equals("5,000 miles / 6 months")
+                && com.tacolink.core.service.TacomaSchedule.byId("tire_pressure").intervalText(0).equals("2 weeks")
+                && com.tacolink.core.service.TacomaSchedule.byId("cabin_filter").intervalText(0).equals("20,000 miles / 2 years"),
+                com.tacolink.core.service.TacomaSchedule.byId("cabin_filter").intervalText(0));
+        check("attention list = OK + SERVICE", MaintenancePlanner.attention(MaintenancePlanner.plan(items, hist, 173100, today + 90, 1)).size() >= 2, null);
+
+        System.out.println("== Simulated drive: healthy truck (false alarm check)");
+        Result healthy = drive(new SimulatedTruck.Faults(), 40);
+        int warnings = 0;
+        for (Finding f : healthy.findings) if (f.severity.ordinal() >= Finding.Severity.WARNING.ordinal()) warnings++;
+        check("no warnings on a healthy truck", warnings == 0, names(healthy.findings));
+        check("no findings at all on a healthy truck", healthy.findings.isEmpty(), names(healthy.findings));
+        check("odometer advanced with tire correction", healthy.miles > 10 && healthy.miles < 40, Units.f(healthy.miles, 2) + " mi");
+        check("trip mpg plausible", healthy.mpg > 13 && healthy.mpg < 24, Units.f(healthy.mpg, 1));
+        check("ATF temp read", !Double.isNaN(healthy.atf), Units.tempF(healthy.atf));
+        check("samples logged", healthy.samples > 1000, "" + healthy.samples);
+        check("gear seen", healthy.maxGear == 5, "max gear " + healthy.maxGear);
+
+        System.out.println("== Simulated drive: vacuum leak, weak coil, pending P0171, towing heat");
+        SimulatedTruck.Faults f = new SimulatedTruck.Faults();
+        f.vacuumLeakBank1 = true; f.weakCoilCyl3 = true; f.pendingP0171 = true; f.towingHeat = true; f.agingCatBank2 = true;
+        Result bad = drive(f, 45);
+        check("lean finding", hasId(bad.findings, "trim"), names(bad.findings));
+        Finding trim = byId(bad.findings, "trim");
+        check("lean blamed on bank 1 air leak", trim != null && trim.causes.get(0).contains("bank 1"), trim == null ? "" : trim.causes.get(0));
+        check("cylinder 3 misfire found before CEL", hasId(bad.findings, "misfire_cyl") && byId(bad.findings, "misfire_cyl").title.contains("3"), names(bad.findings));
+        check("pending P0171 found", hasId(bad.findings, "pend:P0171"), names(bad.findings));
+        check("hot transmission found", hasId(bad.findings, "atf_hot") || hasId(bad.findings, "atf_warm"), names(bad.findings));
+        check("catalyst bank 2 margin flagged", hasId(bad.findings, "cat_margin"), names(bad.findings));
+        check("spoken alerts produced, not nagging", bad.spoken.size() >= 2 && bad.spoken.size() <= 10, bad.spoken.size() + " alerts");
+        System.out.println("  Spoken: " + bad.spoken);
+        System.out.println("  Q: why is the engine light on?  A: " + bad.answers.get(0));
+        System.out.println("  Q: what's my oil life?           A: " + bad.answers.get(1));
+        System.out.println("  Q: how's the truck?              A: " + bad.answers.get(2));
+        System.out.println("  Q: transmission temp?            A: " + bad.answers.get(3));
+        System.out.println("  Q: how fast am I going?          A: " + bad.answers.get(4));
+        System.out.println("  --- What do I do now: " + (trim == null ? "" : "\n" + indent(trim.toText())));
+
+        System.out.println("== Simulated drive: thermostat stuck open");
+        SimulatedTruck.Faults th = new SimulatedTruck.Faults();
+        th.thermostatStuckOpen = true;
+        Result therm = drive(th, 40);
+        check("thermostat finding", hasId(therm.findings, "thermostat"), names(therm.findings));
+
+        System.out.println("== Simulated drive: weak alternator");
+        SimulatedTruck.Faults alt = new SimulatedTruck.Faults();
+        alt.lowCharging = true;
+        Result a = drive(alt, 10);
+        check("charging finding", hasId(a.findings, "charging_low"), names(a.findings));
+
+        System.out.println();
+        System.out.println(passed + " passed, " + failed + " failed");
+        if (failed > 0) System.exit(1);
+    }
+
+    // ---- simulated drive harness -------------------------------------------------------------------------
+
+    static final class VClock implements TruckEngine.Clock {
+        long t = 1795000000000L;
+        long end;
+        TruckEngine engine;
+        public long now() { return t; }
+        public void sleep(long ms) { t += ms; if (t > end && engine != null) engine.stop(); }
+        void advance(long ms) { t += ms; }
+    }
+
+    static final class Result {
+        List<Finding> findings; List<String> spoken = new ArrayList<String>(); List<String> answers = new ArrayList<String>();
+        double miles, mpg, atf; int samples, maxGear;
+    }
+
+    static Result drive(SimulatedTruck.Faults faults, int minutes) throws Exception {
+        final VClock clock = new VClock();
+        clock.end = clock.t + minutes * 60000L;
+        MemoryStore store = new MemoryStore();
+        store.put("odometer", "168000");
+        final TruckEngine eng = new TruckEngine(new TruckProfile(), store, clock);
+        clock.engine = eng;
+        final Result res = new Result();
+        final int[] maxGear = {0};
+        eng.setListener(new TruckEngine.Listener() {
+            public void onStatus(String s, boolean connected) { }
+            public void onSpeak(String text, int priority) { res.spoken.add(text); }
+            public void onData() {
+                double g = eng.live.get(Sig.GEAR);
+                if (!Double.isNaN(g)) maxGear[0] = Math.max(maxGear[0], (int) g);
+                if (res.answers.isEmpty() && clock.t > clock.end - 20000) {
+                    QueryEngine q = new QueryEngine(eng);
+                    res.answers.add(q.answer("why is the engine light on?"));
+                    res.answers.add(q.answer("what's my oil life?"));
+                    res.answers.add(q.answer("how's the truck doing?"));
+                    res.answers.add(q.answer("what's the transmission temp"));
+                    res.answers.add(q.answer("how fast am I going"));
+                }
+            }
+        });
+        final SimulatedTruck sim = new SimulatedTruck(clock, faults);
+        // Real adapters take ~30-60 ms per request; advance virtual time per write so the timing is realistic.
+        final Transport slow = new Transport() {
+            public void write(byte[] d) throws IOException { clock.advance(35); sim.write(d); }
+            public int read(byte[] b, int t) throws IOException { return sim.read(b, t); }
+            public void close() { sim.close(); }
+            public String name() { return sim.name(); }
+        };
+        eng.run(new TruckEngine.TransportFactory() {
+            boolean opened = false;
+            public Transport open() { if (opened) { eng.stop(); return null; } opened = true; return slow; }
+        });
+        res.findings = eng.health.active();
+        res.miles = eng.odometer() - 168000;
+        res.mpg = eng.fuel.tripMpg();
+        res.atf = eng.live.get(Sig.ATF_PAN);
+        res.samples = store.samples;
+        res.maxGear = maxGear[0];
+        return res;
+    }
+
+    static MaintenancePlanner.Due find(List<MaintenancePlanner.Due> l, String id) {
+        for (MaintenancePlanner.Due d : l) if (d.item.id.equals(id)) return d;
+        return null;
+    }
+    static boolean hasId(List<Finding> l, String id) { return byId(l, id) != null; }
+    static Finding byId(List<Finding> l, String id) { for (Finding f : l) if (f.id.equals(id)) return f; return null; }
+    static String names(List<Finding> l) { StringBuilder sb = new StringBuilder(); for (Finding f : l) sb.append(f.id).append(' '); return sb.toString(); }
+    static String pad(String s, int n) { StringBuilder sb = new StringBuilder(s); while (sb.length() < n) sb.append(' '); return sb.toString(); }
+    static String indent(String s) { return "    " + s.replace("\n", "\n    "); }
+}

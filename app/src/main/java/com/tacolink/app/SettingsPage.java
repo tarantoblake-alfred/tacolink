@@ -1,0 +1,266 @@
+package com.tacolink.app;
+
+import android.Manifest;
+import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.DialogInterface;
+import android.os.Build;
+import android.view.View;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import com.tacolink.core.engine.TruckEngine;
+import com.tacolink.core.vehicle.TruckProfile;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Connection, truck details, maintenance conditions, alerts, and data tools. */
+public class SettingsPage extends Page {
+    private TextView connInfo, tireInfo;
+
+    public SettingsPage(MainActivity a) { super(a); }
+
+    public String title() { return "Settings"; }
+
+    protected View build() {
+        LinearLayout cols = Ui.hbox(ctx());
+        cols.setGravity(0);
+        LinearLayout left = Ui.vbox(ctx()), right = Ui.vbox(ctx());
+        ScrollView sl = new ScrollView(ctx()), sr = new ScrollView(ctx());
+        sl.addView(left);
+        sr.addView(right);
+        cols.addView(sl, Ui.weight(1));
+        LinearLayout.LayoutParams lp = Ui.weight(1);
+        lp.setMargins(dp(12), 0, 0, 0);
+        cols.addView(sr, lp);
+
+        // ---- Connection ----
+        LinearLayout conn = section(left, "Connection");
+        final RadioGroup rg = new RadioGroup(ctx());
+        final String[] modes = {Prefs.MODE_AUTO, Prefs.MODE_USB, Prefs.MODE_BT, Prefs.MODE_WIFI, Prefs.MODE_DEMO};
+        String[] labels = {"Automatic (USB, then Bluetooth)", "USB adapter (recommended)", "Bluetooth adapter", "Wi-Fi adapter", "Demo truck (no adapter needed)"};
+        for (int i = 0; i < modes.length; i++) {
+            RadioButton rb = new RadioButton(ctx());
+            rb.setText(labels[i]);
+            rb.setTextColor(Ui.TEXT);
+            rb.setTextSize(17);
+            rb.setId(1000 + i);
+            rg.addView(rb);
+            if (modes[i].equals(app.prefs.mode())) rb.setChecked(true);
+        }
+        rg.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            public void onCheckedChanged(RadioGroup g, int id) {
+                String m = modes[id - 1000];
+                if (m.equals(app.prefs.mode())) return;
+                app.prefs.setMode(m);
+                ObdService.restart(act);
+                act.toast(m.equals(Prefs.MODE_DEMO) ? "Demo mode: pretend data, your real records aren't touched" : "Reconnecting...");
+            }
+        });
+        conn.addView(rg);
+        LinearLayout bt = Ui.hbox(ctx());
+        bt.addView(Ui.button(ctx(), "Choose Bluetooth adapter", new View.OnClickListener() { public void onClick(View v) { pickBluetooth(); } }));
+        conn.addView(bt);
+        final EditText wifi = Ui.input(ctx(), "Wi-Fi adapter address", app.prefs.wifiHost(), false);
+        conn.addView(wifi);
+        conn.addView(Ui.button(ctx(), "Reconnect", new View.OnClickListener() {
+            public void onClick(View v) { app.prefs.setWifiHost(wifi.getText().toString().trim()); ObdService.restart(act); act.toast("Reconnecting..."); }
+        }));
+        connInfo = Ui.text(ctx(), "", 14, Ui.MUTED, false);
+        conn.addView(connInfo);
+
+        // ---- Truck ----
+        LinearLayout truck = section(left, "Truck");
+        truck.addView(Ui.text(ctx(), app.profile.name + ", A750F 5-speed automatic", 15, Ui.MUTED, false));
+        final EditText tire = Ui.input(ctx(), "Your tire size", app.profile.actualTire, false);
+        final EditText stock = Ui.input(ctx(), "Factory tire size", app.profile.stockTire, false);
+        final EditText axle = Ui.input(ctx(), "Axle ratio", Double.toString(app.profile.axleRatio), true);
+        truck.addView(label("Your tires")); truck.addView(tire);
+        truck.addView(label("Factory tires (door sticker)")); truck.addView(stock);
+        truck.addView(label("Axle ratio")); truck.addView(axle);
+        final Switch towPkg = sw("Factory towing package (6,500 lb rating)", app.profile.towPackage);
+        truck.addView(towPkg);
+        tireInfo = Ui.text(ctx(), "", 14, Ui.MUTED, false);
+        truck.addView(tireInfo);
+        truck.addView(Ui.primary(ctx(), "Save truck details", new View.OnClickListener() {
+            public void onClick(View v) {
+                TruckProfile p = app.profile;
+                if (Double.isNaN(TruckProfile.tireDiameterIn(tire.getText().toString()))) { act.toast("Tire size not understood, e.g. LT285/75R16"); return; }
+                p.actualTire = tire.getText().toString().trim();
+                p.stockTire = stock.getText().toString().trim();
+                p.axleRatio = ServicePage.parse(axle.getText().toString(), 3.73);
+                p.towPackage = towPkg.isChecked();
+                app.prefs.saveFrom(p);
+                updateTireInfo();
+                act.toast("Saved");
+            }
+        }));
+        updateTireInfo();
+
+        // ---- Maintenance conditions ----
+        LinearLayout cond = section(right, "How the truck is used");
+        cond.addView(Ui.text(ctx(), "Toyota's schedule adds extra items under these \"special operating conditions\".", 14, Ui.MUTED, false));
+        cond.addView(condSwitch("Dirt or dusty roads / off-road", 1));
+        cond.addView(condSwitch("Salted winter roads", 2));
+        cond.addView(condSwitch("Towing, camper or heavy loads", 3));
+
+        // ---- Alerts ----
+        LinearLayout alerts = section(right, "Alerts and startup");
+        final Switch voice = sw("Spoken alerts", app.prefs.voiceAlerts());
+        voice.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setVoiceAlerts(on); engine().voiceAlerts = on; }
+        });
+        alerts.addView(voice);
+        final Switch auto = sw("Connect automatically when the head unit starts", app.prefs.autoStart());
+        auto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setAutoStart(on); }
+        });
+        alerts.addView(auto);
+        alerts.addView(Ui.button(ctx(), "Test voice", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!app.speaker.isReady()) act.toast("Text-to-speech isn't available. Install Google Speech Services from the head unit's app store.");
+                app.speaker.say("TacoLink is ready. I'll let you know if anything needs attention.", 1);
+            }
+        }));
+        alerts.addView(Ui.button(ctx(), "Grant permissions (Bluetooth, microphone)", new View.OnClickListener() {
+            public void onClick(View v) { askPermissions(); }
+        }));
+
+        // ---- Data ----
+        LinearLayout data = section(right, "Data");
+        data.addView(Ui.button(ctx(), "Set odometer", new View.OnClickListener() { public void onClick(View v) { act.odometerDialog(); } }));
+        data.addView(Ui.button(ctx(), "Capture Toyota data (helps add more sensors)", new View.OnClickListener() { public void onClick(View v) { capture(); } }));
+        data.addView(Ui.button(ctx(), "Export last 24 hours of data (CSV)", new View.OnClickListener() {
+            public void onClick(View v) {
+                long now = System.currentTimeMillis();
+                act.saveToDownloads("tacolink-data-" + now + ".csv", "text/csv", app.db.samplesCsv(now - 86400000L, now));
+            }
+        }));
+        data.addView(Ui.button(ctx(), "Event log", new View.OnClickListener() {
+            public void onClick(View v) {
+                StringBuilder sb = new StringBuilder();
+                for (String s : app.db.recentEvents(60)) sb.append(s).append('\n');
+                Ui.dialog(act).setTitle("Recent events").setMessage(sb.length() == 0 ? "Nothing yet." : sb.toString()).setPositiveButton("OK", null).show();
+            }
+        }));
+        data.addView(Ui.text(ctx(), "TacoLink 0.1 · data stays on the head unit", 13, Ui.MUTED, false));
+        return cols;
+    }
+
+    private LinearLayout section(LinearLayout parent, String title) {
+        LinearLayout c = Ui.card(ctx());
+        c.addView(Ui.text(ctx(), title, 20, Ui.ACCENT, true));
+        parent.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 5));
+        return c;
+    }
+
+    private TextView label(String s) {
+        TextView t = Ui.text(ctx(), s, 14, Ui.MUTED, false);
+        t.setPadding(0, dp(8), 0, 0);
+        return t;
+    }
+
+    private Switch sw(String label, boolean on) {
+        Switch s = new Switch(ctx());
+        s.setText(label);
+        s.setTextColor(Ui.TEXT);
+        s.setTextSize(17);
+        s.setChecked(on);
+        s.setPadding(0, dp(8), 0, dp(8));
+        return s;
+    }
+
+    private Switch condSwitch(String label, final int which) {
+        final TruckProfile p = app.profile;
+        boolean on = which == 1 ? p.dirtRoads : which == 2 ? p.saltRoads : p.towing;
+        Switch s = sw(label, on);
+        s.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean v) {
+                if (which == 1) p.dirtRoads = v; else if (which == 2) p.saltRoads = v; else p.towing = v;
+                app.prefs.saveFrom(p);
+            }
+        });
+        return s;
+    }
+
+    private void updateTireInfo() {
+        double c = app.profile.speedCorrection();
+        tireInfo.setText(String.format(Locale.US, "Your tires are %.1f%% taller than stock: at an indicated 60 mph you're doing %.0f. "
+                + "Speed, mileage, MPG and service intervals are all corrected.", (c - 1) * 100, 60 * c));
+    }
+
+    private void pickBluetooth() {
+        if (!NetTransports.hasBtPermission(act)) { askPermissions(); return; }
+        final List<String[]> l = NetTransports.pairedAdapters(act);
+        if (l.isEmpty()) {
+            Ui.dialog(act).setTitle("No paired devices").setMessage("Pair the adapter in the head unit's Android Bluetooth settings first. "
+                    + "Note: many head units only let their built-in phone app use Bluetooth, which is why a USB adapter is recommended.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        String[] names = new String[l.size()];
+        for (int i = 0; i < names.length; i++) names[i] = l.get(i)[0] + "  (" + l.get(i)[1] + ")";
+        Ui.dialog(act).setTitle("Bluetooth adapter").setItems(names, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int which) {
+                app.prefs.setBtAddress(l.get(which)[1]);
+                app.prefs.setMode(Prefs.MODE_BT);
+                ObdService.restart(act);
+                act.toast("Connecting to " + l.get(which)[0]);
+            }
+        }).show();
+    }
+
+    private void askPermissions() {
+        List<String> p = new ArrayList<String>();
+        p.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 31) p.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
+        act.requestPermissions(p.toArray(new String[0]), 1);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void capture() {
+        TruckEngine e = engine();
+        if (!e.isConnected()) { act.toast("Connect to the truck first (key on, engine running is fine)"); return; }
+        final ProgressDialog pd = new ProgressDialog(act, Ui.DIALOG_THEME);
+        pd.setTitle("Capturing Toyota data");
+        pd.setMessage("Asking the engine, transmission and ABS computers for every data block. Takes about 2 minutes; keep the key on.");
+        pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        pd.setMax(100);
+        pd.setCancelable(false);
+        final boolean[] cancelled = {false};
+        pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Stop", new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) { cancelled[0] = true; }
+        });
+        pd.show();
+        e.requestEnhancedCapture(new TruckEngine.CaptureCallback() {
+            public boolean onProgress(final int done, final int total) {
+                act.runOnUiThread(new Runnable() { public void run() { pd.setProgress(done * 100 / total); } });
+                return !cancelled[0];
+            }
+            public void onDone(final String text) {
+                act.runOnUiThread(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        act.saveToDownloads("tacolink-toyota-capture-" + System.currentTimeMillis() + ".txt", "text/plain", text);
+                    }
+                });
+            }
+        });
+    }
+
+    public void refresh() {
+        TruckEngine e = engine();
+        connInfo.setText(e.isConnected()
+                ? "Adapter: " + e.adapterName + "\nProtocol: " + e.protocol + (e.atfAvailable ? "\nToyota transmission data: working" : "\nToyota transmission data: not seen yet")
+                : e.status());
+    }
+}

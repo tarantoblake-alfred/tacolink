@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.tacolink'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.tacolink'
+        minSdk 26
+        targetSdk 33          // the head unit runs Android 13
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    signingConfigs {
+        // A fixed key so every new build installs as an update and keeps your data.
+        tacolink {
+            storeFile file('tacolink.keystore')
+            storePassword 'tacolink'
+            keyAlias 'tacolink'
+            keyPassword 'tacolink'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.tacolink
+        }
+        debug {
+            signingConfig signingConfigs.tacolink
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+// No third-party libraries: the app only uses the Android framework, which keeps it small for the 2 GB head unit.
+dependencies {
+}
