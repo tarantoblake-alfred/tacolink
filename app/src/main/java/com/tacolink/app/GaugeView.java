@@ -69,7 +69,7 @@ public class GaugeView extends View {
     @Override
     protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
-        float size = Math.min(w, h * 1.12f);
+        float size = Math.min(w, h * 0.98f);   // keeps the label inside the view
         float stroke = size * 0.045f;
         track.setStrokeWidth(stroke);
         arc.setStrokeWidth(stroke);

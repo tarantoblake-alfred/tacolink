@@ -34,6 +34,19 @@ public final class Prefs {
     public void setSetupDone(boolean v) { sp.edit().putBoolean("setup_done", v).apply(); }
     public boolean autoStart() { return sp.getBoolean("auto_start", true); }
     public void setAutoStart(boolean v) { sp.edit().putBoolean("auto_start", v).apply(); }
+    public boolean openOnWake() { return sp.getBoolean("open_on_wake", true); }
+    public void setOpenOnWake(boolean v) { sp.edit().putBoolean("open_on_wake", v).apply(); }
+    /** Pinned apps in the Apps drawer, as package names separated by commas. */
+    public java.util.List<String> pinnedApps() {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        for (String p : sp.getString("pinned_apps", "").split(",")) if (p.length() > 0) out.add(p);
+        return out;
+    }
+    public void setPinnedApps(java.util.List<String> pkgs) {
+        StringBuilder b = new StringBuilder();
+        for (String p : pkgs) { if (b.length() > 0) b.append(','); b.append(p); }
+        sp.edit().putString("pinned_apps", b.toString()).apply();
+    }
 
     public void loadInto(TruckProfile p) {
         p.actualTire = sp.getString("tire", p.actualTire);

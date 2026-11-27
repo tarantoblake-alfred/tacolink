@@ -86,6 +86,7 @@ public class ObdService extends Service {
                 }
             }, "truck-engine");
             worker.start();
+            AutoOpen.listen(getApplicationContext());
         }
         return START_STICKY;
     }
@@ -116,6 +117,7 @@ public class ObdService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        AutoOpen.stopListening(getApplicationContext());
         if (engine != null) { engine.stop(); engine.saveState(); }
         if (worker != null) worker.interrupt();
         worker = null;

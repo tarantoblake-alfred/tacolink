@@ -47,7 +47,7 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
     private final List<TextView> navLabels = new ArrayList<TextView>();
     private static final int[] NAV_ICONS = {com.tacolink.R.drawable.ic_dash, com.tacolink.R.drawable.ic_health,
             com.tacolink.R.drawable.ic_diag, com.tacolink.R.drawable.ic_service, com.tacolink.R.drawable.ic_fuel,
-            com.tacolink.R.drawable.ic_settings};
+            com.tacolink.R.drawable.ic_apps, com.tacolink.R.drawable.ic_settings};
     private android.widget.ImageView alertIcon;
     private FrameLayout content;
     private Page current;
@@ -72,6 +72,7 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
         pages.add(new DiagPage(this));
         pages.add(new ServicePage(this));
         pages.add(new FuelPage(this));
+        pages.add(new AppsPage(this));
         pages.add(new SettingsPage(this));
 
         LinearLayout root = Ui.hbox(this);
@@ -188,6 +189,14 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
         super.onNewIntent(intent);
         // USB adapter plugged in: the service picks it up on its next connection attempt.
         if (app.prefs.setupDone()) ObdService.start(this);
+        // Home button pressed while TacoLink is the home screen: go back to the Dash.
+        if (intent != null && intent.hasCategory(Intent.CATEGORY_HOME) && !pages.isEmpty()) show(0);
+    }
+
+    @Override
+    public void onBackPressed() {
+        // As the home screen, Back never closes TacoLink; it returns to the Dash.
+        if (!pages.isEmpty() && current != pages.get(0)) show(0);
     }
 
     @Override

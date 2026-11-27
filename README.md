@@ -109,3 +109,9 @@ The Dash pop-up lists items that are OK or SERVICE; closing it hides it until an
 - Default voice: an offline British English voice (male where installed), slightly slower and lower. Pick another in Settings.
   "Call me Sir" phrasing can be turned off.
 - Speed warning: on by default at 99 mph true speed, the Q rating of the Toyo Open Country C/T LT285/75R16. Can be set lower.
+
+## Home screen and auto-open
+TacoLink can be the head unit's home screen, so it is what you see on startup and whenever you press Home.
+1. Settings → **Home screen and startup** → **Make TacoLink the home screen**, pick TacoLink, choose **Always** (or press Home and pick TacoLink → Always).
+2. Tap **Allow opening on wake** and turn TacoLink on, so it also comes up when the unit wakes from sleep.
+Other apps (CarPlay, music, maps) are on the **Apps** tab. Long-press an app to pin it to the top. To undo, pick the old launcher in Android Settings → Apps → Default apps → Home app.

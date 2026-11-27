@@ -112,6 +112,25 @@ public class SettingsPage extends Page {
         cond.addView(condSwitch("Salted winter roads", 2));
         cond.addView(condSwitch("Towing, camper or heavy loads", 3));
 
+        // ---- Home screen ----
+        LinearLayout home = section(right, "Home screen and startup");
+        homeStatus = Ui.text(ctx(), "", 14, Ui.MUTED, false);
+        home.addView(homeStatus);
+        LinearLayout hrow = Ui.hbox(ctx());
+        hrow.addView(Ui.primary(ctx(), "Make TacoLink the home screen", new View.OnClickListener() {
+            public void onClick(View v) { openHomeSettings(); }
+        }));
+        View hg = new View(ctx()); hg.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1)); hrow.addView(hg);
+        hrow.addView(Ui.button(ctx(), "Allow opening on wake", new View.OnClickListener() {
+            public void onClick(View v) { openOverlaySettings(); }
+        }));
+        home.addView(hrow);
+        final Switch wake = sw("Open TacoLink when the head unit starts or wakes", app.prefs.openOnWake());
+        wake.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setOpenOnWake(on); }
+        });
+        home.addView(wake);
+
         // ---- Alerts ----
         LinearLayout alerts = section(right, "Alerts and startup");
         final Switch voice = sw("Spoken alerts", app.prefs.voiceAlerts());
@@ -309,10 +328,55 @@ public class SettingsPage extends Page {
         });
     }
 
+    private long homeChecked;
+
     public void refresh() {
+        long t = android.os.SystemClock.elapsedRealtime();
+        if (t - homeChecked > 3000) { homeChecked = t; updateHomeStatus(); }
         TruckEngine e = engine();
         connInfo.setText(e.isConnected()
                 ? "Adapter: " + e.adapterName + "\nProtocol: " + e.protocol + (e.atfAvailable ? "\nToyota transmission data: working" : "\nToyota transmission data: not seen yet")
                 : e.status());
+    }
+
+    private TextView homeStatus;
+
+    @Override
+    public void onShown() { updateHomeStatus(); }
+
+    private void updateHomeStatus() {
+        if (homeStatus == null) return;
+        boolean isHome = isDefaultHome(act);
+        boolean overlay = AutoOpen.canOpenFromBackground(act);
+        homeStatus.setText((isHome ? "TacoLink is the home screen." : "TacoLink is not the home screen yet. Tap the button, pick TacoLink, then Always.")
+                + (overlay ? "" : "\nTo open on wake, tap \"Allow opening on wake\" and turn TacoLink on."));
+        homeStatus.setTextColor(isHome && overlay ? Ui.OK : Ui.WATCH);
+    }
+
+    static boolean isDefaultHome(android.content.Context c) {
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+            i.addCategory(android.content.Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = c.getPackageManager().resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            return ri != null && ri.activityInfo != null && c.getPackageName().equals(ri.activityInfo.packageName);
+        } catch (RuntimeException e) { return false; }
+    }
+
+    private void openHomeSettings() {
+        String[] actions = {android.provider.Settings.ACTION_HOME_SETTINGS, android.provider.Settings.ACTION_SETTINGS};
+        for (String a : actions) {
+            try { act.startActivity(new android.content.Intent(a)); return; } catch (RuntimeException e) { }
+        }
+        act.toast("Press the Home button and choose TacoLink, then Always.");
+    }
+
+    private void openOverlaySettings() {
+        try {
+            act.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + act.getPackageName())));
+        } catch (RuntimeException e) {
+            try { act.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION)); }
+            catch (RuntimeException e2) { act.toast("This head unit has no setting for that. Making TacoLink the home screen is enough."); }
+        }
     }
 }

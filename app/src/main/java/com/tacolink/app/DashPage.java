@@ -43,10 +43,10 @@ public class DashPage extends Page {
         gauges.addView(volts, Ui.weight(1));
         gauges.addView(coolant, Ui.weight(1));
         gauges.addView(atf, Ui.weight(1));
-        root.addView(gauges, Ui.vweight(0.9f));
+        root.addView(gauges, Ui.vweight(1.0f));
 
         truck = new TruckView(ctx());
-        root.addView(truck, Ui.vweight(1.35f));
+        root.addView(truck, Ui.vweight(1.25f));
 
         LinearLayout row = Ui.hbox(ctx());
         trim = new Tile(ctx(), "Fuel trim (B1 / B2)", com.tacolink.R.drawable.ic_fuel);
