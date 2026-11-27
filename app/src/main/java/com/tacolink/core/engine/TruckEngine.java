@@ -61,6 +61,7 @@ public class TruckEngine {
     public final Baseline baseline = new Baseline();
     public final HealthMonitor health;
     public final FuelTracker fuel = new FuelTracker();
+    public volatile com.tacolink.core.geo.CameraAlerts cameras = new com.tacolink.core.geo.CameraAlerts();
     public final TowingAdvisor towing;
     public final GearEstimator gear;
     private final Store store;
@@ -518,6 +519,15 @@ public class TruckEngine {
         spokenSeverity.put(f.id, f.severity.ordinal());
         String text = f.spoken.length() > 0 ? f.spoken : f.title + ".";
         listener.onSpeak(text, f.severity == Finding.Severity.CRITICAL ? 2 : f.severity == Finding.Severity.INFO ? 0 : 1);
+    }
+
+    /** GPS fix from the head unit. Speaks a camera warning when one is coming up. */
+    public void onLocation(double lat, double lon, double bearingDeg, double speedMps) {
+        long now = clock.now();
+        com.tacolink.core.geo.CameraAlerts.Alert a = cameras.update(lat, lon, bearingDeg, speedMps, now);
+        if (a == null) return;
+        store.logEvent(now, "camera", a.spoken);
+        if (voiceAlerts && listener != null) listener.onSpeak(a.spoken, 1);
     }
 
     private void speak(String key, String text, int priority, long repeatMs) {

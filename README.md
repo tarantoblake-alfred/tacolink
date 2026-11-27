@@ -115,3 +115,10 @@ TacoLink can be the head unit's home screen, so it is what you see on startup an
 1. Settings → **Home screen and startup** → **Make TacoLink the home screen**, pick TacoLink, choose **Always** (or press Home and pick TacoLink → Always).
 2. Tap **Allow opening on wake** and turn TacoLink on, so it also comes up when the unit wakes from sleep.
 Other apps (CarPlay, music, maps) are on the **Apps** tab. Long-press an app to pin it to the top. To undo, pick the old launcher in Android Settings → Apps → Default apps → Home app.
+
+## Camera alerts
+TacoLink warns you by voice about license-plate cameras (Flock and other brands) ahead on your road: "Sir, there is a Flock camera half a mile ahead."
+- Locations come from the volunteer OpenStreetMap / DeFlock map. Each build downloads the list for New Jersey plus about 30 miles past its borders and bundles it in the app, so it works offline.
+- Uses the head unit's GPS. Only cameras within 30° of your direction of travel count; each is spoken once. A badge on the Dash shows the distance.
+- Settings → Camera alerts: on/off, Flock only, and ¼, ½ or 1 mile warning distance.
+- The map is crowdsourced, so some cameras may be missing or out of date. Install a newer build to refresh the list.

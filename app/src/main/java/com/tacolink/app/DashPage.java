@@ -25,6 +25,8 @@ public class DashPage extends Page {
     private Tile trim, range, load;
     private View healthDot;
     private TextView healthHead, healthSub;
+    private LinearLayout camBadge;
+    private TextView camWhat, camDist;
 
     public DashPage(MainActivity a) { super(a); }
 
@@ -36,6 +38,26 @@ public class DashPage extends Page {
         frame.addView(root);
         frame.addView(buildServicePopup(), new android.widget.FrameLayout.LayoutParams(dp(560),
                 LinearLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        camBadge = Ui.hbox(ctx());
+        camBadge.setGravity(Gravity.CENTER_VERTICAL);
+        camBadge.setBackground(Ui.framed(ctx(), 0xF21A1E1D, Ui.WATCH, 14));
+        camBadge.setPadding(dp(14), dp(8), dp(16), dp(8));
+        View camDot = new View(ctx());
+        camDot.setBackground(Ui.rounded(ctx(), Ui.WATCH, 6));
+        LinearLayout.LayoutParams cdl = new LinearLayout.LayoutParams(dp(12), dp(12));
+        cdl.setMargins(0, 0, dp(10), 0);
+        camBadge.addView(camDot, cdl);
+        LinearLayout camTxt = Ui.vbox(ctx());
+        camWhat = Ui.caps(ctx(), "Flock camera ahead", 12, Ui.WATCH);
+        camDist = Ui.number(ctx(), "--", 26, Ui.TEXT);
+        camTxt.addView(camWhat);
+        camTxt.addView(camDist);
+        camBadge.addView(camTxt);
+        camBadge.setVisibility(View.GONE);
+        android.widget.FrameLayout.LayoutParams cbl = new android.widget.FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        cbl.setMargins(dp(18), 0, 0, 0);
+        frame.addView(camBadge, cbl);
         LinearLayout gauges = Ui.hbox(ctx());
         volts = new GaugeView(ctx()).setup("Voltage", "volts", 10, 16, Double.NaN, Double.NaN).icon(com.tacolink.R.drawable.ic_bolt);
         coolant = new GaugeView(ctx()).setup("Coolant", "°F", 100, 260, Double.NaN, Double.NaN).icon(com.tacolink.R.drawable.ic_temp);
@@ -156,6 +178,15 @@ public class DashPage extends Page {
 
     public void refresh() {
         TruckEngine e = engine();
+        double cm = e.cameras.nearestAheadMiles;
+        if (camBadge != null) {
+            if (Double.isNaN(cm) || !e.cameras.enabled) camBadge.setVisibility(View.GONE);
+            else {
+                camBadge.setVisibility(View.VISIBLE);
+                camWhat.setText(e.cameras.nearestIsFlock ? "FLOCK CAMERA AHEAD" : "PLATE CAMERA AHEAD");
+                camDist.setText(cm < 0.1 ? Math.round(cm * 5280 / 50) * 50 + " ft" : String.format(java.util.Locale.US, "%.1f mi", cm));
+            }
+        }
         LiveData d = e.live;
         long now = e.now();
         double rpm = d.get(Sig.RPM, now, 5000);

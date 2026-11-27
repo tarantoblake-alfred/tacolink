@@ -8,6 +8,9 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.os.IBinder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 
 import com.tacolink.R;
 import com.tacolink.core.engine.TruckEngine;
@@ -87,6 +90,7 @@ public class ObdService extends Service {
             }, "truck-engine");
             worker.start();
             AutoOpen.listen(getApplicationContext());
+            startGps();
         }
         return START_STICKY;
     }
@@ -118,6 +122,7 @@ public class ObdService extends Service {
     public void onDestroy() {
         running = false;
         AutoOpen.stopListening(getApplicationContext());
+        stopGps();
         if (engine != null) { engine.stop(); engine.saveState(); }
         if (worker != null) worker.interrupt();
         worker = null;
@@ -126,4 +131,46 @@ public class ObdService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
+
+    // ---- GPS for camera alerts ----
+    private LocationManager lm;
+    private LocationListener gps;
+    private Location prevFix;
+
+    private void startGps() {
+        if (gps != null) return;
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (lm == null) return;
+        gps = new LocationListener() {
+            public void onLocationChanged(Location l) { onFix(l); }
+            public void onProviderEnabled(String p) { }
+            public void onProviderDisabled(String p) { }
+            public void onStatusChanged(String p, int s, android.os.Bundle b) { }
+        };
+        try {
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, gps, android.os.Looper.getMainLooper());
+        } catch (RuntimeException e) {
+            gps = null;
+        }
+    }
+
+    private void stopGps() {
+        if (lm != null && gps != null) { try { lm.removeUpdates(gps); } catch (RuntimeException e) { } }
+        gps = null;
+    }
+
+    private void onFix(Location l) {
+        TruckEngine e = engine;
+        if (e == null || l == null) return;
+        double speed = l.hasSpeed() ? l.getSpeed() : Double.NaN;
+        if (Double.isNaN(speed) && prevFix != null) {
+            double dt = (l.getTime() - prevFix.getTime()) / 1000.0;
+            if (dt > 0) speed = prevFix.distanceTo(l) / dt;
+        }
+        prevFix = l;
+        final double lat = l.getLatitude(), lon = l.getLongitude(), sp = Double.isNaN(speed) ? 0 : speed;
+        final double brg = l.hasBearing() ? l.getBearing() : Double.NaN;
+        try { e.onLocation(lat, lon, brg, sp); } catch (RuntimeException ex) { }
+    }
 }

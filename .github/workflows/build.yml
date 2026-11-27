@@ -17,6 +17,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Download camera list (NJ + 30 miles)
+        run: python3 tools/fetch_cameras.py app/src/main/assets/alpr_cameras.csv
       - name: Build
         run: |
           chmod +x gradlew

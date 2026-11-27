@@ -228,6 +228,37 @@ public class CoreSelfTest {
         check("charging finding", hasId(a.findings, "charging_low"), names(a.findings));
 
         System.out.println();
+        // ---- camera alerts ----
+        {
+            com.tacolink.core.geo.CameraAlerts ca = new com.tacolink.core.geo.CameraAlerts();
+            ca.load(new java.io.StringReader("lat,lon,maker\n40.5000,-74.4000,Flock Safety\n40.5005,-74.4000,Flock Safety\n40.4300,-74.4000,Motorola\n40.4630,-74.4500,Flock Safety\n"));
+            check("cameras loaded", ca.size() == 4, "" + ca.size());
+            // driving north along lon -74.4, starting 1 mile south of the first camera
+            double lat0 = 40.5 - 1.0 / 69.0;
+            com.tacolink.core.geo.CameraAlerts.Alert first = null; int alerts = 0; long t0 = 0; double atMiles = 0;
+            for (int i = 0; i < 80; i++) {
+                double lat = lat0 + i * (0.02 / 69.0);
+                com.tacolink.core.geo.CameraAlerts.Alert ax = ca.update(lat, -74.4, 0, 20, t0 + i * 1000L);
+                if (ax != null) { alerts++; if (first == null) { first = ax; atMiles = ax.miles; } }
+            }
+            check("camera ahead announced once", alerts == 1, "" + alerts);
+            check("announced at about half a mile", first != null && atMiles <= 0.5 && atMiles > 0.4, first == null ? "none" : first.spoken + " " + atMiles);
+            check("cluster of two spoken together", first != null && first.count == 2 && first.spoken.contains("two Flock cameras"), first == null ? "" : first.spoken);
+            check("camera behind / to the side ignored", alerts == 1, "Motorola behind and Flock off to the west never spoken");
+            // flock only: approach the Motorola camera heading north from further south
+            com.tacolink.core.geo.CameraAlerts cb = new com.tacolink.core.geo.CameraAlerts();
+            cb.load(new java.io.StringReader("40.4300,-74.4000,Motorola\n"));
+            cb.flockOnly = true;
+            int n = 0;
+            for (int i = 0; i < 60; i++) if (cb.update(40.42 + i * 0.0003, -74.4, 0, 20, i * 1000L) != null) n++;
+            check("flock-only skips other makers", n == 0, "" + n);
+            cb.flockOnly = false;
+            com.tacolink.core.geo.CameraAlerts.Alert mm = null;
+            for (int i = 0; i < 60 && mm == null; i++) mm = cb.update(40.41 + i * 0.0003, -74.4, 0, 20, 10000000L + i * 1000L);
+            check("other makers called license plate cameras", mm != null && mm.spoken.contains("license plate camera"), mm == null ? "none" : mm.spoken);
+            check("stopped: no alerts", new com.tacolink.core.geo.CameraAlerts().update(40.49, -74.4, 0, 0, 0) == null, "");
+        }
+
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

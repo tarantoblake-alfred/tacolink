@@ -160,6 +160,39 @@ public class SettingsPage extends Page {
         alerts.addView(vrow);
         alerts.addView(Ui.text(ctx(), "Each new issue is spoken once when it appears, then just listed on screen.", 13, Ui.MUTED, false));
 
+        // ---- Camera alerts ----
+        LinearLayout cam = section(right, "Camera alerts");
+        camInfo = Ui.text(ctx(), "", 14, Ui.MUTED, false);
+        cam.addView(camInfo);
+        final Switch camOn = sw("Warn me about license plate cameras ahead", app.prefs.cameraAlerts());
+        camOn.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                app.prefs.setCameraAlerts(on); app.applyCameraPrefs();
+                if (on) { act.askPermissions(); ObdService.restart(act); }
+            }
+        });
+        cam.addView(camOn);
+        final Switch flockOnly = sw("Flock cameras only (skip other brands)", app.prefs.cameraFlockOnly());
+        flockOnly.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setCameraFlockOnly(on); app.applyCameraPrefs(); }
+        });
+        cam.addView(flockOnly);
+        cam.addView(Ui.text(ctx(), "Warn this far ahead:", 14, Ui.MUTED, false));
+        final RadioGroup crg = new RadioGroup(ctx());
+        crg.setOrientation(LinearLayout.HORIZONTAL);
+        final float[] ranges = {0.25f, 0.5f, 1f};
+        String[] rl = {"\u00BC mile", "\u00BD mile", "1 mile"};
+        for (int i = 0; i < ranges.length; i++) {
+            RadioButton rb = new RadioButton(ctx());
+            rb.setText(rl[i]); rb.setTextColor(Ui.TEXT); rb.setTextSize(17); rb.setId(2000 + i);
+            crg.addView(rb);
+            if (Math.abs(ranges[i] - app.prefs.cameraRange()) < 0.01f) rb.setChecked(true);
+        }
+        crg.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            public void onCheckedChanged(RadioGroup g, int id) { app.prefs.setCameraRange(ranges[id - 2000]); app.applyCameraPrefs(); }
+        });
+        cam.addView(crg);
+
         // ---- Speed warning ----
         LinearLayout speed = section(right, "Speed warning");
         final Switch spOn = sw("Warn me when I'm going too fast", app.profile.speedWarnOn);
@@ -333,13 +366,18 @@ public class SettingsPage extends Page {
     public void refresh() {
         long t = android.os.SystemClock.elapsedRealtime();
         if (t - homeChecked > 3000) { homeChecked = t; updateHomeStatus(); }
+        if (camInfo != null) {
+            boolean perm = act.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            camInfo.setText(app.cameraInfo + (!perm ? "\nLocation permission is off; tap the switch to allow it."
+                    : app.cameras.haveFix ? "\nGPS: working." : "\nGPS: waiting for a signal."));
+        }
         TruckEngine e = engine();
         connInfo.setText(e.isConnected()
                 ? "Adapter: " + e.adapterName + "\nProtocol: " + e.protocol + (e.atfAvailable ? "\nToyota transmission data: working" : "\nToyota transmission data: not seen yet")
                 : e.status());
     }
 
-    private TextView homeStatus;
+    private TextView homeStatus, camInfo;
 
     @Override
     public void onShown() { updateHomeStatus(); }

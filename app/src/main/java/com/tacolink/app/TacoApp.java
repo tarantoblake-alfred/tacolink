@@ -40,11 +40,41 @@ public class TacoApp extends Application implements TruckEngine.Listener {
         profile = new TruckProfile();
         prefs.loadInto(profile);
         speaker = new Speaker(this, prefs);
+        loadCameras();
         buildEngine();
         new Thread(new Runnable() { public void run() { db.prune(System.currentTimeMillis()); } }).start();
     }
 
     public TruckEngine engine() { return engine; }
+
+    /** Bundled license-plate camera list (NJ + 30 miles), shared by every engine. */
+    public final com.tacolink.core.geo.CameraAlerts cameras = new com.tacolink.core.geo.CameraAlerts();
+    public volatile String cameraInfo = "Loading camera list...";
+
+    public void applyCameraPrefs() {
+        cameras.enabled = prefs.cameraAlerts();
+        cameras.flockOnly = prefs.cameraFlockOnly();
+        cameras.rangeMiles = prefs.cameraRange();
+    }
+
+    private void loadCameras() {
+        new Thread(new Runnable() {
+            public void run() {
+                String updated = "";
+                try {
+                    java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("alpr_cameras.csv"), "UTF-8"));
+                    r.mark(512);
+                    String first = r.readLine();
+                    if (first != null && first.startsWith("# updated ")) updated = first.substring(10).trim(); else r.reset();
+                    synchronized (cameras) { cameras.load(r); }
+                    r.close();
+                    cameraInfo = cameras.size() + " cameras on file for NJ and 30 miles around" + (updated.length() > 0 ? " (list from " + updated + ")" : "") + ".";
+                } catch (Exception ex) {
+                    cameraInfo = "Camera list missing from this build.";
+                }
+            }
+        }, "camera-load").start();
+    }
 
     public boolean isDemo() { return Prefs.MODE_DEMO.equals(prefs.mode()); }
 
@@ -67,6 +97,8 @@ public class TacoApp extends Application implements TruckEngine.Listener {
         TruckEngine e = new TruckEngine(profile, store, TruckEngine.SYSTEM_CLOCK);
         e.towMode = prefs.towMode();
         e.voiceAlerts = prefs.voiceAlerts();
+        e.cameras = cameras;
+        applyCameraPrefs();
         e.setListener(this);
         engine = e;
         return e;
