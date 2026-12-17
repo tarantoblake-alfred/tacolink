@@ -74,8 +74,11 @@ public class HealthPage extends Page {
     public void refresh() {
         TruckEngine e = engine();
         List<Finding> f = e.health.active();
+        final List<Finding> hidden = e.health.clearedStillPresent();
         StringBuilder sig = new StringBuilder();
         for (Finding x : f) sig.append(x.id).append(x.severity).append(x.title).append('|');
+        sig.append("#");
+        for (Finding x : hidden) sig.append(x.id).append(x.severity).append('|');
         String s = e.isConnected()
                 ? String.format(Locale.US, "%d codes · %d pending · %d findings", e.currentCodes.size(), e.pendingCodes.size(), f.size())
                 : "Not connected: showing the last known state";
@@ -85,10 +88,18 @@ public class HealthPage extends Page {
         list.removeAllViews();
         if (f.isEmpty()) {
             LinearLayout c = Ui.card(ctx());
+            if (!hidden.isEmpty()) {
+                c.addView(Ui.text(ctx(), "All clear", 22, Ui.OK, true));
+                c.addView(Ui.text(ctx(), "Nothing new. The warnings you cleared are listed below.", 15, Ui.MUTED, false));
+                list.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
+                c = null;
+            }
+            if (c != null) {
             c.addView(Ui.text(ctx(), "All clear", 22, Ui.OK, true));
             c.addView(Ui.text(ctx(), "No trouble codes, nothing pending, and nothing unusual in the data. "
                     + "TacoLink keeps learning what's normal for your truck as you drive.", 15, Ui.MUTED, false));
             list.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
+            }
         }
         for (final Finding x : f) {
             LinearLayout c = Ui.card(ctx());
@@ -101,10 +112,28 @@ public class HealthPage extends Page {
             c.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showDetail(x); } });
             list.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
         }
+        if (!hidden.isEmpty()) {
+            TextView h = Ui.caps(ctx(), "Cleared before, still present", 13, Ui.MUTED);
+            h.setPadding(dp(6), dp(14), dp(6), dp(4));
+            list.addView(h);
+            for (final Finding x : hidden) {
+                LinearLayout c = Ui.card(ctx());
+                LinearLayout top = Ui.hbox(ctx());
+                top.addView(Ui.chip(ctx(), "CLEARED", Ui.MUTED));
+                top.addView(Ui.text(ctx(), "  " + x.title, 17, Ui.MUTED, true));
+                c.addView(top);
+                c.addView(Ui.text(ctx(), "Cleared before, still present. Not shown on the Dash or spoken.", 14, Ui.MUTED, false));
+                c.setAlpha(0.75f);
+                c.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showDetail(x); } });
+                list.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
+            }
+        }
+        List<Finding> both = new java.util.ArrayList<Finding>(f);
+        both.addAll(hidden);
         if (selected == null && !f.isEmpty()) showDetail(f.get(0));
         else if (selected != null) {
             Finding still = null;
-            for (Finding x : f) if (x.id.equals(selected.id)) still = x;
+            for (Finding x : both) if (x.id.equals(selected.id)) still = x;
             showDetail(still != null ? still : (f.isEmpty() ? null : f.get(0)));
         }
     }
@@ -146,12 +175,46 @@ public class HealthPage extends Page {
             b.addView(pq);
         }
         detail.addView(gap(b));
+        final boolean wasCleared = engine().health.isCleared(f.id);
+        if (wasCleared) {
+            detail.addView(gap(Ui.text(ctx(), "You cleared this before and it's still being detected. It stays off the Dash and won't be "
+                    + "spoken again unless it gets worse.", 15, Ui.MUTED, false)));
+        }
+        LinearLayout cb = Ui.hbox(ctx());
+        cb.addView(wasCleared
+                ? Ui.button(ctx(), "Turn alerts back on", new View.OnClickListener() {
+                    public void onClick(View v) { engine().restoreFinding(f.id); signature = ""; act.toast("Alerts back on for this one"); refresh(); }
+                })
+                : Ui.primary(ctx(), "Clear this warning", new View.OnClickListener() {
+                    public void onClick(View v) { confirmDismiss(f); }
+                }));
+        detail.addView(gap(cb));
         detail.addView(gap(Ui.button(ctx(), "Read it out loud", new View.OnClickListener() {
             public void onClick(View v) {
                 app.speaker.say(f.title + ". " + f.drive.label + "." + (f.causes.isEmpty() ? "" : " Most likely: " + f.causes.get(0) + ".")
                         + (f.steps.isEmpty() ? "" : " First, " + f.steps.get(0) + "."), 1);
             }
         })));
+    }
+
+    private void confirmDismiss(final Finding f) {
+        String extra = f.code.length() > 0
+                ? "\n\nThis only hides TacoLink's warning. The " + f.code + " code stays in the engine computer; use Clear codes for that."
+                : "";
+        Ui.dialog(act)
+                .setTitle("Clear this warning?")
+                .setMessage("\"" + f.title + "\" will be removed. If it keeps coming back, it won't show on the Dash or be spoken; "
+                        + "it'll be listed here as \"Cleared before, still present\". If it gets worse, you'll be alerted again." + extra)
+                .setPositiveButton("Clear", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        engine().dismissFinding(f.id);
+                        selected = null; signature = "";
+                        act.toast("Warning cleared");
+                        refresh();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private View gap(View v) {

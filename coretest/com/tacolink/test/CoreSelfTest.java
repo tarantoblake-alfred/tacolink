@@ -259,6 +259,31 @@ public class CoreSelfTest {
             check("stopped: no alerts", new com.tacolink.core.geo.CameraAlerts().update(40.49, -74.4, 0, 0, 0) == null, "");
         }
 
+        // ---- clearing warnings ----
+        {
+            com.tacolink.core.analysis.HealthMonitor hm = new com.tacolink.core.analysis.HealthMonitor(new com.tacolink.core.analysis.Baseline());
+            java.util.List<String> none = new java.util.ArrayList<String>();
+            java.util.List<String> pend = new java.util.ArrayList<String>(java.util.Arrays.asList("P0430"));
+            hm.onCodes(none, pend, none, 1000);
+            java.util.List<com.tacolink.core.analysis.Finding> a1 = hm.active();
+            check("pending code raises a warning", a1.size() >= 1, "" + a1.size());
+            check("new warning is spoken", hm.takeNewlyRaised().size() >= 1, "");
+            String id = a1.get(0).id;
+            hm.dismiss(id);
+            check("cleared warning leaves the list", hm.active().isEmpty(), "" + hm.active().size());
+            hm.onCodes(none, pend, none, 60000);
+            check("still present: kept off the Dash", hm.active().isEmpty(), "" + hm.active().size());
+            check("still present: not spoken again", hm.takeNewlyRaised().isEmpty(), "");
+            check("still present: listed as cleared before", hm.clearedStillPresent().size() == 1, "" + hm.clearedStillPresent().size());
+            String saved = hm.saveCleared();
+            com.tacolink.core.analysis.HealthMonitor hm2 = new com.tacolink.core.analysis.HealthMonitor(new com.tacolink.core.analysis.Baseline());
+            hm2.loadCleared(saved);
+            hm2.onCodes(none, pend, none, 1000);
+            check("cleared list survives a restart", hm2.active().isEmpty() && hm2.clearedStillPresent().size() == 1, saved);
+            hm.restore(id);
+            check("restore brings it back", hm.active().size() == 1, "" + hm.active().size());
+        }
+
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

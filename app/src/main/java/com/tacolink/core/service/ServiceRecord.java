@@ -42,6 +42,10 @@ public class ServiceRecord {
     }
 
     public static final String WATER_CROSSING = "water_crossing";
+    /** Free-text modification entry (lift, bumpers, UCAs...), not tied to the maintenance schedule. */
+    public static final String MODIFICATION = "mod";
+
+    public boolean isModification() { return itemIds.contains(MODIFICATION); }
 
     /** The owner's recent work, entered at setup (dated today at the current odometer; editable later). */
     public static List<ServiceRecord> seed(long epochDay, double odometer) {

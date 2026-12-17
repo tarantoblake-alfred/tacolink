@@ -129,10 +129,25 @@ public class TruckEngine {
         odometer = parse(store.get("odometer", "0"), 0);
         baseline.load(store.get("baseline", ""));
         fuel.calibration = parse(store.get("fuel_cal", "1"), 1);
+        health.loadCleared(store.get("cleared_findings", ""));
+        savedClearedVersion = health.clearedVersion;
         fuel.pricePerGal = parse(store.get("fuel_price", "NaN"), Double.NaN);
         fuel.tankMiles = parse(store.get("tank_miles", "0"), 0);
         fuel.tankGal = parse(store.get("tank_gal", "0"), 0);
         live.put(Sig.ODOMETER, odometer, clock.now());
+    }
+
+    private int savedClearedVersion;
+
+    /** Clear a warning (see HealthMonitor.dismiss) and save the list right away. */
+    public void dismissFinding(String id) { health.dismiss(id); saveCleared(); }
+
+    /** Turn alerts back on for a cleared warning. */
+    public void restoreFinding(String id) { health.restore(id); saveCleared(); }
+
+    private void saveCleared() {
+        store.put("cleared_findings", health.saveCleared());
+        savedClearedVersion = health.clearedVersion;
     }
 
     public synchronized void saveState() {

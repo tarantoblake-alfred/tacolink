@@ -62,8 +62,69 @@ public class HealthMonitor {
 
     public Baseline baseline() { return baseline; }
 
-    /** Active findings, most severe first. */
+    /**
+     * Warnings the driver has cleared: id -> severity at the time. A cleared warning that keeps coming back
+     * at the same or a lower severity is "suppressed": kept off the Dash and never spoken, only listed on the
+     * Health page as "cleared before, still present". If it gets worse than when it was cleared, it alerts again.
+     */
+    private final Map<String, Integer> cleared = new LinkedHashMap<String, Integer>();
+    /** Bumped whenever the cleared list changes, so the engine knows to save it. */
+    public volatile int clearedVersion = 0;
+
+    private boolean suppressed(Finding f) {
+        Integer s = cleared.get(f.id);
+        return s != null && f.severity.ordinal() <= s;
+    }
+
+    /** Driver taps "Clear" on a warning. */
+    public synchronized void dismiss(String id) {
+        Finding f = active.get(id);
+        int sev = f != null ? f.severity.ordinal() : Finding.Severity.WARNING.ordinal();
+        Integer old = cleared.get(id);
+        cleared.put(id, old == null ? sev : Math.max(old, sev));
+        active.remove(id);
+        clearedVersion++;
+    }
+
+    /** Driver wants alerts for this warning again. */
+    public synchronized void restore(String id) {
+        if (cleared.remove(id) != null) clearedVersion++;
+    }
+
+    public synchronized boolean isCleared(String id) { return cleared.containsKey(id); }
+
+    /** Cleared warnings that are still being detected, most severe first. */
+    public synchronized List<Finding> clearedStillPresent() {
+        List<Finding> l = new ArrayList<Finding>();
+        for (Finding f : all()) if (suppressed(f)) l.add(f);
+        return l;
+    }
+
+    public synchronized String saveCleared() {
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, Integer> e : cleared.entrySet()) b.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+        return b.toString();
+    }
+
+    public synchronized void loadCleared(String s) {
+        cleared.clear();
+        if (s == null) return;
+        for (String line : s.split("\n")) {
+            int t = line.lastIndexOf('\t');
+            if (t <= 0) continue;
+            try { cleared.put(line.substring(0, t), Integer.parseInt(line.substring(t + 1).trim())); } catch (NumberFormatException e) { }
+        }
+    }
+
+    /** Active findings that should alert (cleared ones left out), most severe first. */
     public synchronized List<Finding> active() {
+        List<Finding> l = new ArrayList<Finding>();
+        for (Finding f : all()) if (!suppressed(f)) l.add(f);
+        return l;
+    }
+
+    /** Every active finding, including cleared ones, most severe first. */
+    public synchronized List<Finding> all() {
         List<Finding> l = new ArrayList<Finding>(active.values());
         Collections.sort(l, new Comparator<Finding>() {
             public int compare(Finding a, Finding b) {
@@ -76,7 +137,8 @@ public class HealthMonitor {
 
     /** Findings raised (or escalated) since the last call; used for spoken alerts. */
     public synchronized List<Finding> takeNewlyRaised() {
-        List<Finding> l = new ArrayList<Finding>(newlyRaised);
+        List<Finding> l = new ArrayList<Finding>();
+        for (Finding f : newlyRaised) if (!suppressed(f)) l.add(f);
         newlyRaised.clear();
         return l;
     }

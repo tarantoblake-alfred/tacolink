@@ -122,3 +122,8 @@ TacoLink warns you by voice about license-plate cameras (Flock and other brands)
 - Uses the head unit's GPS. Only cameras within 30° of your direction of travel count; each is spoken once. A badge on the Dash shows the distance.
 - Settings → Camera alerts: on/off, Flock only, and ¼, ½ or 1 mile warning distance.
 - The map is crowdsourced, so some cameras may be missing or out of date. Install a newer build to refresh the list.
+
+## Swiping, clearing warnings, modification log
+- Swipe left or right anywhere on a page to move between pages; the left bar still works. Short or diagonal drags are ignored.
+- Health page → tap a warning → **Clear this warning** (works for Watch, Warning and Critical items). If it keeps being detected, it stays off the Dash and isn't spoken again; it's listed under **Cleared before, still present**. If it gets worse than when you cleared it, it alerts again. **Turn alerts back on** undoes it.
+- Service → Log service → **Modification log** at the top: type anything (e.g. "Installed new upper control arms"). Shows in History marked MOD.

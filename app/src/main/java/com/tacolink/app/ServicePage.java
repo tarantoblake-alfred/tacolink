@@ -223,6 +223,28 @@ public class ServicePage extends Page {
         final EditText odo = Ui.input(ctx(), "Odometer (miles)", Long.toString(Math.round(engine().odometer())), true);
         form.addView(odo);
         form.addView(label("What was done"));
+        // Modification log first: anything typed in, like "Installed new upper control arms".
+        final CheckBox modBox = new CheckBox(ctx());
+        modBox.setText("Modification log (type what you did)");
+        modBox.setTextColor(Ui.ACCENT);
+        modBox.setTextSize(17);
+        form.addView(modBox);
+        final EditText modText = Ui.input(ctx(), "e.g. Installed new upper control arms", "", false);
+        modText.setSingleLine(false);
+        modText.setMinLines(2);
+        modText.setVisibility(View.GONE);
+        form.addView(modText);
+        modBox.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                modText.setVisibility(on ? View.VISIBLE : View.GONE);
+                if (on) modText.requestFocus();
+            }
+        });
+        View divider = new View(ctx());
+        divider.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        dl.setMargins(0, dp(8), 0, dp(6));
+        form.addView(divider, dl);
         final List<CheckBox> boxes = new ArrayList<CheckBox>();
         final List<MaintenanceItem> items = TacomaSchedule.items();
         for (MaintenanceItem it : items) {
@@ -242,8 +264,21 @@ public class ServicePage extends Page {
         Ui.dialog(act).setTitle("Log service").setView(sv)
                 .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface di, int w) {
+                        double odoVal = parse(odo.getText().toString(), engine().odometer());
+                        String mod = modText.getText().toString().trim();
+                        if (modBox.isChecked() && mod.length() == 0) { act.toast("Type what you did for the modification log"); return; }
+                        boolean anyItem = false;
+                        for (CheckBox b : boxes) anyItem |= b.isChecked();
+                        if (modBox.isChecked()) {
+                            ServiceRecord m = new ServiceRecord(when.epochDay, odoVal, mod, ServiceRecord.MODIFICATION);
+                            m.cost = anyItem ? 0 : parse(cost.getText().toString(), 0);
+                            m.shop = shop.getText().toString().trim();
+                            if (!anyItem) m.notes = descr.getText().toString().trim();
+                            engine().logService(m);
+                            if (!anyItem) { saved("Modification logged"); return; }
+                        }
                         ServiceRecord r = new ServiceRecord();
-                        r.odometer = parse(odo.getText().toString(), engine().odometer());
+                        r.odometer = odoVal;
                         r.epochDay = when.epochDay;
                         StringBuilder names = new StringBuilder();
                         for (int i = 0; i < boxes.size(); i++) {
@@ -278,7 +313,7 @@ public class ServicePage extends Page {
         for (int i = 0; i < recs.size(); i++) {
             ServiceRecord r = recs.get(i);
             total += r.cost;
-            lines[i] = date(r.epochDay) + " · " + Units.miles(r.odometer) + "\n" + r.description
+            lines[i] = date(r.epochDay) + " · " + Units.miles(r.odometer) + "\n" + (r.isModification() ? "MOD: " : "") + r.description
                     + (r.cost > 0 ? String.format(Locale.US, " · $%.2f", r.cost) : "")
                     + (r.notes != null && r.notes.length() > 0 ? "\n" + r.notes : "");
         }

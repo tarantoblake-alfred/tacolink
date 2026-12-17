@@ -49,7 +49,7 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
             com.tacolink.R.drawable.ic_diag, com.tacolink.R.drawable.ic_service, com.tacolink.R.drawable.ic_fuel,
             com.tacolink.R.drawable.ic_apps, com.tacolink.R.drawable.ic_settings};
     private android.widget.ImageView alertIcon;
-    private FrameLayout content;
+    private SwipeFrame content;
     private Page current;
     private TextView statusText, alertText;
     private View statusDot;
@@ -94,26 +94,38 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
         LinearLayout main = Ui.vbox(this);
         main.setBackground(Ui.framed(this, Ui.BG, Ui.LINE, 18));
         LinearLayout bar = Ui.hbox(this);
-        bar.setPadding(dp(14), dp(8), dp(14), dp(8));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(14), 0, dp(14), 0);
         statusDot = new View(this);
         statusDot.setBackground(Ui.rounded(this, Ui.MUTED, 6));
         bar.addView(statusDot, new LinearLayout.LayoutParams(dp(12), dp(12)));
         statusText = Ui.text(this, "  Starting...", 15, Ui.TEXT, false);
         statusText.setSingleLine(true);
-        bar.addView(statusText, Ui.weight(1));
+        statusText.setIncludeFontPadding(true);
+        statusText.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(statusText, barText(1));
         alertText = Ui.caps(this, "", 14, Ui.OK);
-        alertText.setGravity(Gravity.END);
+        alertText.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         alertText.setSingleLine(true);
+        alertText.setIncludeFontPadding(true);
         alertText.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { show(1); } });
-        bar.addView(alertText, Ui.weight(1.4f));
+        bar.addView(alertText, barText(1.4f));
         alertIcon = Ui.icon(this, com.tacolink.R.drawable.ic_check, Ui.OK, 20);
         ((LinearLayout.LayoutParams) alertIcon.getLayoutParams()).setMargins(dp(8), 0, 0, 0);
         bar.addView(alertIcon);
-        main.addView(bar);
+        // Fixed height so the page below can never squeeze or overlap the status text.
+        main.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         View rule = new View(this);
         rule.setBackgroundColor(Ui.LINE);
         main.addView(rule, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
-        content = new FrameLayout(this);
+        content = new SwipeFrame(this, new SwipeFrame.Listener() {
+            public void onSwipe(int dir) {
+                int i = pages.indexOf(current) + dir;
+                if (i < 0 || i >= pages.size()) return;
+                show(i);
+                content.slideIn(dir);
+            }
+        });
         content.setPadding(dp(8), dp(6), dp(8), dp(8));
         main.addView(content, Ui.vweight(1));
         LinearLayout.LayoutParams mp = Ui.weight(1);
@@ -143,6 +155,10 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
         return item;
     }
 
+    private LinearLayout.LayoutParams barText(float w) {
+        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, w);
+    }
+
     private LinearLayout.LayoutParams railParams() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         lp.setMargins(0, dp(3), 0, dp(3));
@@ -157,6 +173,9 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
         current.onShown();
         content.removeAllViews();
         View v = current.view();
+        v.animate().cancel();
+        v.setTranslationX(0);
+        v.setAlpha(1f);
         if (v.getParent() != null) ((FrameLayout) v.getParent()).removeView(v);
         content.addView(v);
         for (int i = 0; i < pages.size(); i++) {
