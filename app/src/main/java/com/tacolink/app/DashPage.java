@@ -214,7 +214,8 @@ public class DashPage extends Page {
         }
         double lvl = d.get(Sig.FUEL_LEVEL, now, 120000), rng = d.get(Sig.RANGE_MILES, now, 120000);
         range.set(Double.isNaN(rng) ? "--" : "~" + Math.round(rng) + " mi",
-                Double.isNaN(lvl) ? "" : "(" + Math.round(lvl) + "% tank)", !Double.isNaN(lvl) && lvl < 12 ? Ui.WATCH : Ui.TEXT);
+                Double.isNaN(lvl) ? "Log a full fill-up to start" : "(" + Math.round(lvl) + "% tank" + ("count".equals(e.fuel.levelSource) ? ", est." : "") + ")",
+                !Double.isNaN(lvl) && lvl < 12 ? Ui.WATCH : Ui.TEXT);
         double ld = d.get(Sig.LOAD, now, 5000);
         load.set(Double.isNaN(ld) ? "--" : Math.round(ld) + "%", "");
 

@@ -127,3 +127,6 @@ TacoLink warns you by voice about license-plate cameras (Flock and other brands)
 - Swipe left or right anywhere on a page to move between pages; the left bar still works. Short or diagonal drags are ignored.
 - Health page → tap a warning → **Clear this warning** (works for Watch, Warning and Critical items). If it keeps being detected, it stays off the Dash and isn't spoken again; it's listed under **Cleared before, still present**. If it gets worse than when you cleared it, it alerts again. **Turn alerts back on** undoes it.
 - Service → Log service → **Modification log** at the top: type anything (e.g. "Installed new upper control arms"). Shows in History marked MOD.
+
+## Fuel level and range
+The 2009 Tacoma doesn't report fuel level through standard OBD, so TacoLink reads it from the gauge cluster (Toyota request 21 29 on module 7C0, liters left; seen on 2007-2011 Tacomas in OBDb scans). The reading is smoothed over ~2 minutes so sloshing doesn't make it jump. If the cluster doesn't answer, the level is counted down from your last full fill-up instead (shown as "est."). Range = level × 21.1 gal × this tank's MPG (or the last tank's, or ~16 mpg until there's data).

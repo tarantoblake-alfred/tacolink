@@ -150,6 +150,9 @@ public class CoreSelfTest {
 
         System.out.println("== Simulated drive: healthy truck (false alarm check)");
         Result healthy = drive(new SimulatedTruck.Faults(), 40);
+        check("fuel level read from the gauge cluster (no PID 2F)", healthy.cluster && "gauge".equals(healthy.levelSource), healthy.levelSource);
+        check("cluster fuel level matches the tank", Math.abs(healthy.fuelLevel - (62 - 2400 / 120.0)) < 5, String.format("%.1f%%", healthy.fuelLevel));
+        check("fuel range shows", healthy.range > 50 && healthy.range < 400, String.format("%.0f mi", healthy.range));
         int warnings = 0;
         for (Finding f : healthy.findings) if (f.severity.ordinal() >= Finding.Severity.WARNING.ordinal()) warnings++;
         check("no warnings on a healthy truck", warnings == 0, names(healthy.findings));
@@ -284,6 +287,24 @@ public class CoreSelfTest {
             check("restore brings it back", hm.active().size() == 1, "" + hm.active().size());
         }
 
+        // ---- fuel level fallbacks ----
+        {
+            com.tacolink.core.analysis.FuelTracker ft = new com.tacolink.core.analysis.FuelTracker();
+            check("no level before a full fill-up", Double.isNaN(ft.countdownPct()), "");
+            ft.tankGal = 7; ft.fillUp(18, 3.2, true);
+            ft.tankGal = 5.275;
+            check("count-down from a full tank", Math.abs(ft.countdownPct() - 75) < 0.5, String.format("%.1f%%", ft.countdownPct()));
+            ft.fillUp(3, 3.2, false);
+            check("partial fill-up added back", Math.abs(ft.countdownPct() - (21.1 - 5.275 + 3) / 21.1 * 100) < 0.5, String.format("%.1f%%", ft.countdownPct()));
+            com.tacolink.core.analysis.FuelTracker hl = new com.tacolink.core.analysis.FuelTracker();
+            for (int i = 0; i < 5; i++) hl.addClusterReading(120, i * 5000L);   // 120 half-liters = 60 L
+            check("half-liter cluster units detected", Math.abs(hl.clusterPct - 60 / 79.87 * 100) < 1, String.format("%.1f%%", hl.clusterPct));
+            com.tacolink.core.analysis.FuelTracker sl = new com.tacolink.core.analysis.FuelTracker();
+            int[] slosh = {40, 41, 39, 55, 40, 25, 40, 41};
+            for (int i = 0; i < slosh.length; i++) sl.addClusterReading(slosh[i], i * 5000L);
+            check("sloshing smoothed out", Math.abs(sl.clusterPct - 40 / 79.87 * 100) < 2, String.format("%.1f%%", sl.clusterPct));
+        }
+
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
@@ -301,7 +322,7 @@ public class CoreSelfTest {
 
     static final class Result {
         List<Finding> findings; List<String> spoken = new ArrayList<String>(); List<String> answers = new ArrayList<String>();
-        double miles, mpg, atf; int samples, maxGear;
+        double miles, mpg, atf, fuelLevel, range; int samples, maxGear; String levelSource; boolean cluster;
     }
 
     static Result drive(SimulatedTruck.Faults faults, int minutes) throws Exception {
@@ -347,6 +368,10 @@ public class CoreSelfTest {
         res.atf = eng.live.get(Sig.ATF_PAN);
         res.samples = store.samples;
         res.maxGear = maxGear[0];
+        res.fuelLevel = eng.live.get(Sig.FUEL_LEVEL);
+        res.range = eng.live.get(Sig.RANGE_MILES);
+        res.levelSource = eng.fuel.levelSource;
+        res.cluster = eng.clusterAvailable;
         return res;
     }
 

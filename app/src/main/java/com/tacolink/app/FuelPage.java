@@ -63,7 +63,10 @@ public class FuelPage extends Page {
         double rate = e.live.get(Sig.FUEL_RATE, e.now(), 5000);
         inst.set(Units.f(f.instantMpg(), 1), Double.isNaN(rate) ? "" : String.format(Locale.US, "%.2f gal/hr", rate));
         trip.set(Units.f(f.tripMpg(), 1), String.format(Locale.US, "%.1f mi · %.2f gal", f.tripMiles, f.tripGal));
-        tank.set(Units.f(f.tankMpg(), 1) + " mpg", String.format(Locale.US, "%.0f mi since fill-up", f.tankMiles));
+        String src = "gauge".equals(f.levelSource) ? "level from the gas gauge"
+                : "count".equals(f.levelSource) ? "level counted from your last full fill-up"
+                : "obd".equals(f.levelSource) ? "level from the engine computer" : "log a full fill-up for the fuel level";
+        tank.set(Units.f(f.tankMpg(), 1) + " mpg", String.format(Locale.US, "%.0f mi since fill-up · %s", f.tankMiles, src));
         cost.set(Double.isNaN(f.tripCost()) ? "--" : String.format(Locale.US, "$%.2f", f.tripCost()),
                 Double.isNaN(f.pricePerGal) ? "log a fill-up to set the price" : String.format(Locale.US, "at $%.3f/gal", f.pricePerGal));
         idle.set(String.format(Locale.US, "%.2f gal", f.tripIdleGal), f.tripGal > 0 ? String.format(Locale.US, "%.0f%% of trip fuel", f.tripIdleGal / f.tripGal * 100) : "");

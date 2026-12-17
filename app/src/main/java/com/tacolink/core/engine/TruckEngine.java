@@ -80,6 +80,7 @@ public class TruckEngine {
     private final Set<Integer> supported = new LinkedHashSet<Integer>();
     private List<ToyotaPids.Enhanced> enhanced = ToyotaPids.GEN2_2006_2009;
     private int enhancedFailures = 0;
+    private int clusterFailures = 0;
     public volatile boolean atfAvailable = false;
 
     // Diagnostics state
@@ -134,6 +135,9 @@ public class TruckEngine {
         fuel.pricePerGal = parse(store.get("fuel_price", "NaN"), Double.NaN);
         fuel.tankMiles = parse(store.get("tank_miles", "0"), 0);
         fuel.tankGal = parse(store.get("tank_gal", "0"), 0);
+        fuel.fullKnown = "1".equals(store.get("fuel_full_known", "0"));
+        fuel.partialGal = parse(store.get("fuel_partial", "0"), 0);
+        fuel.lastTankMpg = parse(store.get("fuel_last_tank_mpg", "NaN"), Double.NaN);
         live.put(Sig.ODOMETER, odometer, clock.now());
     }
 
@@ -157,6 +161,9 @@ public class TruckEngine {
         if (!Double.isNaN(fuel.pricePerGal)) store.put("fuel_price", String.format(Locale.US, "%.3f", fuel.pricePerGal));
         store.put("tank_miles", String.format(Locale.US, "%.2f", fuel.tankMiles));
         store.put("tank_gal", String.format(Locale.US, "%.3f", fuel.tankGal));
+        store.put("fuel_full_known", fuel.fullKnown ? "1" : "0");
+        store.put("fuel_partial", String.format(Locale.US, "%.3f", fuel.partialGal));
+        store.put("fuel_last_tank_mpg", Double.isNaN(fuel.lastTankMpg) ? "NaN" : String.format(Locale.US, "%.2f", fuel.lastTankMpg));
     }
 
     private static double parse(String s, double def) {
@@ -327,9 +334,11 @@ public class TruckEngine {
         for (int i = 0; i < extraArr.length; i++) extraArr[i] = extra.get(i);
         List<String> diag = groups(extraArr);
         supportedPids = new ArrayList<Integer>(supported);
+        fuel.pidLevelSupported = supported.contains(0x2F);
+        clusterFailures = 0;
         long lastDiag = 0;
 
-        long lastMedium = 0, lastSlow = 0, lastAtf = 0, lastCodes = 0, lastMode06 = clock.now() - 15 * 60000L + 5 * 60000L;
+        long lastMedium = 0, lastSlow = 0, lastAtf = 0, lastCluster = 0, lastCodes = 0, lastMode06 = clock.now() - 15 * 60000L + 5 * 60000L;
         long lastCycle = clock.now();
         int silentCycles = 0;
         List<Integer> mode06Queue = new ArrayList<Integer>();
@@ -348,6 +357,7 @@ public class TruckEngine {
                 lastSlow = now;
             }
             if (enhancedFailures < 10 && now - lastAtf >= 3000) { pollEnhanced(obd, now); lastAtf = now; }
+            if (!fuel.pidLevelSupported && clusterFailures < 10 && now - lastCluster >= 5000) { pollCluster(obd, now); lastCluster = now; }
             if (diagMode && now - lastDiag >= 2500) {
                 for (String req : slow) pollMode01(obd, req, now);
                 for (String req : diag) pollMode01(obd, req, now);
@@ -454,6 +464,26 @@ public class TruckEngine {
         }
         return !m.isEmpty();
     }
+
+    /**
+     * Fuel level from the gauge cluster: Toyota request 21 29 to module 7C0, answer "61 29 A" with A = liters left.
+     * Seen answering on 2007, 2008, 2010 and 2011 Tacomas in the OBDb community scans. If the cluster never answers,
+     * polling stops after 10 tries and the count-down from logged fill-ups is used instead.
+     */
+    private void pollCluster(ObdClient obd, long now) throws IOException {
+        byte[] p = obd.requestFirst(ObdClient.CLUSTER, "2129");
+        if (p != null && p.length >= 3 && (p[1] & 0xFF) == 0x29) {
+            fuel.addClusterReading(p[2] & 0xFF, now);
+            clusterFailures = 0;
+            clusterAvailable = true;
+        } else {
+            clusterFailures++;
+        }
+        obd.elm().setHeader(ObdClient.BROADCAST);
+    }
+
+    /** True once the gauge cluster has answered with a fuel level. */
+    public volatile boolean clusterAvailable = false;
 
     private void pollEnhanced(ObdClient obd, long now) throws IOException {
         Map<String, byte[]> cache = new HashMap<String, byte[]>();

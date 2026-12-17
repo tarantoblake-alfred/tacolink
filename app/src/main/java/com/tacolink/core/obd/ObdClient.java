@@ -15,6 +15,8 @@ public class ObdClient {
     public static final int ENGINE = 0x7E0;
     public static final int TRANSMISSION = 0x7E1;
     public static final int ABS = 0x7B0;
+    /** Gauge cluster (combination meter). */
+    public static final int CLUSTER = 0x7C0;
 
     private final ElmSession elm;
     public long noDataCount = 0;

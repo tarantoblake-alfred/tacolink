@@ -173,6 +173,7 @@ public class SimulatedTruck implements Transport {
     private int[] bitmap(int base) {
         int[] d = new int[4];
         for (int pid : SUPPORTED) {
+            if (pid == 0x2F && !hasPid2F) continue;
             if (pid > base && pid <= base + 0x20) {
                 int idx = pid - base - 1;
                 d[idx / 8] |= 0x80 >> (idx % 8);
@@ -217,7 +218,7 @@ public class SimulatedTruck implements Transport {
             case 0x15: return new int[]{(int) ((0.68 + 0.04 * Math.sin(t() / 7)) * 200), 0xFF};
             case 0x19: return new int[]{(int) ((0.66 + 0.04 * Math.sin(t() / 9)) * 200), 0xFF};
             case 0x1F: return b2(t());
-            case 0x2F: return b1(Math.max(5, 62 - t() / 120) * 255 / 100);
+            case 0x2F: return hasPid2F ? b1(fuelPct() * 255 / 100) : null;
             case 0x31: return b2(codesCleared ? 0 : 3120);
             case 0x33: return b1(99);
             case 0x34: case 0x38: { int l = (int) ((1.0 + 0.01 * Math.sin(t())) * 32768); return new int[]{l >> 8, l & 0xFF, 0x80, 0x00}; }
@@ -305,10 +306,20 @@ public class SimulatedTruck implements Transport {
         out.add(v >> 8); out.add(v & 0xFF); out.add(mn >> 8); out.add(mn & 0xFF); out.add(mx >> 8); out.add(mx & 0xFF);
     }
 
+    /** Like the real 2009 Tacoma, the demo truck has no standard fuel-level PID unless this is set (tests use it). */
+    public boolean hasPid2F = false;
+
+    private double fuelPct() { return Math.max(5, 62 - t() / 120); }
+
     private String mode21(int hdr, int ecu, int id) {
         if (hdr == 0x7E0 && id == 0xD9) {
             int pan = (int) ((atf() + 40) * 256), conv = (int) ((atf() + 6 + 40) * 256);
             return frames(ecu, new int[]{0x61, 0xD9, 0x00, 0x12, 0x34, 0x56, pan >> 8, pan & 0xFF, conv >> 8, conv & 0xFF, 0x00, 0x00});
+        }
+        if (hdr == 0x7C0 && id == 0x29) {
+            // Gauge cluster fuel level in liters, with a little slosh.
+            int liters = (int) Math.round(fuelPct() / 100.0 * 79.9 + Math.sin(t() / 7.0) * 1.5);
+            return frames(ecu, new int[]{0x61, 0x29, Math.max(1, Math.min(254, liters)), 0x00});
         }
         if (hdr == 0x7B0 && id == 0x03) {
             int w = (int) (speed() * 1.0);
