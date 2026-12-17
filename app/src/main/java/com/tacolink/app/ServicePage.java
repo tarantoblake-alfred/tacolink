@@ -306,7 +306,7 @@ public class ServicePage extends Page {
             return;
         }
         java.util.Collections.sort(recs, new java.util.Comparator<ServiceRecord>() {
-            public int compare(ServiceRecord a, ServiceRecord b) { return Long.compare(b.epochDay, a.epochDay); }
+            public int compare(ServiceRecord a, ServiceRecord b) { int c = Long.compare(b.epochDay, a.epochDay); return c != 0 ? c : Long.compare(b.id, a.id); }
         });
         String[] lines = new String[recs.size()];
         double total = 0;
