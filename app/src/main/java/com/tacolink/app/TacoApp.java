@@ -97,6 +97,8 @@ public class TacoApp extends Application implements TruckEngine.Listener {
         TruckEngine e = new TruckEngine(profile, store, TruckEngine.SYSTEM_CLOCK);
         e.towMode = prefs.towMode();
         e.voiceAlerts = prefs.voiceAlerts();
+        e.coldStartAdvice = prefs.coldStartAdvice();
+        e.tripSummary = prefs.tripSummary();
         e.cameras = cameras;
         applyCameraPrefs();
         e.setListener(this);

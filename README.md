@@ -130,3 +130,8 @@ TacoLink warns you by voice about license-plate cameras (Flock and other brands)
 
 ## Fuel level and range
 The 2009 Tacoma doesn't report fuel level through standard OBD, so TacoLink reads it from the gauge cluster (Toyota request 21 29 on module 7C0, liters left; seen on 2007-2011 Tacomas in OBDb scans). The reading is smoothed over ~2 minutes so sloshing doesn't make it jump. If the cluster doesn't answer, the level is counted down from your last full fill-up instead (shown as "est."). Range = level × 21.1 gal × this tank's MPG (or the last tank's, or ~16 mpg until there's data).
+
+## Cold-start advice, brake and wheel-bearing watch, drive log
+- **Cold start:** after the truck has sat, intake air ≈ outside temperature (the 2009 doesn't report outside temp). At 45°F or below Alfred gives warm-up advice, and below freezing says when the engine is warm (160°F).
+- **Brake and wheel-bearing watch** (ABS module 7B0, OBDb community requests, each verified on the truck before trusted): 21 03 wheel speeds → unsteady/dropping-out wheel (bearing, ABS sensor, tone ring), a tire turning faster/slower than its learned normal (low pressure), ABS kicking in on gentle stops; 21 1F → parking brake on while driving; 21 1D → brake fluid low. Hard stops are counted from the speedometer.
+- **Drive log:** every drive (engine start → off) is saved: miles, time, MPG, cost, max coolant/trans temps, idle time, hard stops, start temperature, anything that came up. Fuel → Drive log. At shut-off Alfred says a one-line summary plus any service that's due. Both can be turned off in Settings.

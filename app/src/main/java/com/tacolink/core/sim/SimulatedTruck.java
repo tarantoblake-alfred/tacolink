@@ -25,6 +25,10 @@ public class SimulatedTruck implements Transport {
         public boolean towingHeat = false;        // ATF climbs like towing up a grade
         public boolean pendingP0171 = false;
         public boolean agingCatBank2 = false;     // catalyst test passing with little margin
+        public double outsideC = 24;              // outside temperature (cold start when below ~7 °C)
+        public double engineOffAt = -1;           // seconds after start when the engine is switched off (-1 = never)
+        public boolean bearingFrontLeft = false;  // front-left wheel speed signal unsteady with dropouts
+        public boolean brakeFluidLow = false;     // reservoir switch goes low after 5 minutes
     }
 
     private final TruckEngine.Clock clock;
@@ -70,7 +74,10 @@ public class SimulatedTruck implements Transport {
     private double t() { return (clock.now() - startMs) / 1000.0; }
 
     /** Speed profile (km/h, as the ECU reports for stock tires): idle, town, highway, idle, repeat. */
+    boolean engineOff() { return faults.engineOffAt >= 0 && t() >= faults.engineOffAt; }
+
     double speed() {
+        if (engineOff()) return 0;
         double s = t() % LOOP;
         if (s < 150) return 0;                                   // warm-up idle
         if (s < 400) return 40 + 15 * Math.sin(s / 20.0);        // town
@@ -81,6 +88,7 @@ public class SimulatedTruck implements Transport {
     }
 
     double rpm() {
+        if (engineOff()) return 0;
         double v = speed();
         double base = 680 + (faults.weakCoilCyl3 ? 25 * Math.sin(t() * 3.1) : 3 * Math.sin(t()));
         if (v < 1) return base;
@@ -93,7 +101,8 @@ public class SimulatedTruck implements Transport {
 
     double ect() {
         double warmMax = faults.thermostatStuckOpen ? (speed() > 60 ? 70 : 78) : 90;
-        double c = 18 + (warmMax - 18) * (1 - Math.exp(-t() / (faults.thermostatStuckOpen ? 900 : 320)));
+        double start = Math.min(18, faults.outsideC);
+        double c = start + (warmMax - start) * (1 - Math.exp(-t() / (faults.thermostatStuckOpen ? 900 : 320)));
         if (faults.towingHeat && t() > 900) c = Math.min(108, c + (t() - 900) / 40);
         return c;
     }
@@ -105,6 +114,20 @@ public class SimulatedTruck implements Transport {
     }
 
     boolean idling() { return speed() < 1; }
+
+    /** Speed dt seconds ago (for the brake pedal). */
+    private double prevSpeed(double dt) {
+        long save = 0;
+        double s = (t() - dt);
+        if (s < 0 || engineOff()) return speed();
+        double tt = s % LOOP;
+        if (tt < 150) return 0;
+        if (tt < 400) return 40 + 15 * Math.sin(tt / 20.0);
+        if (tt < 430) return 40 + (tt - 400) * 2;
+        if (tt < 1500) return 100 + 3 * Math.sin(tt / 37.0);
+        if (tt < 1530) return Math.max(0, 100 - (tt - 1500) * 3.4);
+        return 0;
+    }
 
     double ltft(int bank) {
         double v = bank == 1 ? 2.3 : 1.6;
@@ -212,7 +235,7 @@ public class SimulatedTruck implements Transport {
             case 0x0C: return b2(rpm() * 4);
             case 0x0D: return b1(speed());
             case 0x0E: return b1((12 + 8 * Math.sin(t() / 5)) * 2 + 128);
-            case 0x0F: return b1(24 + 40);
+            case 0x0F: return b1(Math.round(faults.outsideC) + 40);
             case 0x10: return b2(maf() * 100);
             case 0x11: return b1((idling() ? 14 : 20 + load() / 3) * 255 / 100);
             case 0x15: return new int[]{(int) ((0.68 + 0.04 * Math.sin(t() / 7)) * 200), 0xFF};
@@ -322,8 +345,24 @@ public class SimulatedTruck implements Transport {
             return frames(ecu, new int[]{0x61, 0x29, Math.max(1, Math.min(254, liters)), 0x00});
         }
         if (hdr == 0x7B0 && id == 0x03) {
-            int w = (int) (speed() * 1.0);
-            return frames(ecu, new int[]{0x61, 0x03, w, w, w, w, 0, 0});
+            // Wheel speeds FR, FL, RR, RL in 1.28 km/h counts (OBDb scaling), small tire-to-tire differences.
+            double v = speed() / 1.28;
+            int fr = (int) Math.round(v * 1.004), rr = (int) Math.round(v * 0.998), rl = (int) Math.round(v * 1.001);
+            double flv = v;
+            if (faults.bearingFrontLeft && v > 5) {
+                flv = v * (1 + 0.09 * Math.sin(t() * 2.7) * Math.sin(t() * 0.9));
+                if (((int) t()) % 97 == 0) flv = 0;   // occasional dropout
+            }
+            int fl = (int) Math.round(flv);
+            return frames(ecu, new int[]{0x61, 0x03, fr, fl, rr, rl, 0, 0});
+        }
+        if (hdr == 0x7B0 && id == 0x1F) {
+            boolean slowing = speed() > 1 && speed() < prevSpeed(1.0) - 0.8;
+            return frames(ecu, new int[]{0x61, 0x1F, slowing ? 0x80 : 0x00});
+        }
+        if (hdr == 0x7B0 && id == 0x1D) {
+            boolean low = faults.brakeFluidLow && t() > 300;
+            return frames(ecu, new int[]{0x61, 0x1D, low ? 0x40 : 0x00});
         }
         return frames(ecu, new int[]{0x7F, 0x21, 0x12});
     }

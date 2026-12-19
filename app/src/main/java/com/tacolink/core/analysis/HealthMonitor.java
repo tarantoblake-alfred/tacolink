@@ -76,6 +76,10 @@ public class HealthMonitor {
         return s != null && f.severity.ordinal() <= s;
     }
 
+    /** Findings from other watchers (brake and wheel watch) go through the same list, clearing and voice rules. */
+    public synchronized void report(Finding f, long now) { raise(f, now); }
+    public synchronized void resolve(String id) { clear(id); }
+
     /** Driver taps "Clear" on a warning. */
     public synchronized void dismiss(String id) {
         Finding f = active.get(id);

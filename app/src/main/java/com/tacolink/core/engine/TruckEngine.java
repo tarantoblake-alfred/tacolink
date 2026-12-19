@@ -81,6 +81,16 @@ public class TruckEngine {
     private List<ToyotaPids.Enhanced> enhanced = ToyotaPids.GEN2_2006_2009;
     private int enhancedFailures = 0;
     private int clusterFailures = 0;
+    private int absWheelFails = 0, absSwitchFails = 0, absFluidFails = 0;
+
+    /** Brake and wheel-bearing watch (ABS module), cold-start advice and the drive log. */
+    public final com.tacolink.core.analysis.BrakeWheelWatch brakes = new com.tacolink.core.analysis.BrakeWheelWatch();
+    public final com.tacolink.core.analysis.ColdStart coldStart = new com.tacolink.core.analysis.ColdStart();
+    public final com.tacolink.core.analysis.TripLog trips = new com.tacolink.core.analysis.TripLog();
+    public volatile boolean coldStartAdvice = true;
+    public volatile boolean tripSummary = true;
+    private double prevKmh = Double.NaN, accel = Double.NaN;
+    private long prevKmhTime = -1;
     public volatile boolean atfAvailable = false;
 
     // Diagnostics state
@@ -131,6 +141,7 @@ public class TruckEngine {
         baseline.load(store.get("baseline", ""));
         fuel.calibration = parse(store.get("fuel_cal", "1"), 1);
         health.loadCleared(store.get("cleared_findings", ""));
+        brakes.load(store.get("wheel_base", ""));
         savedClearedVersion = health.clearedVersion;
         fuel.pricePerGal = parse(store.get("fuel_price", "NaN"), Double.NaN);
         fuel.tankMiles = parse(store.get("tank_miles", "0"), 0);
@@ -156,6 +167,7 @@ public class TruckEngine {
 
     public synchronized void saveState() {
         store.put("odometer", String.format(Locale.US, "%.2f", odometer));
+        store.put("wheel_base", brakes.save());
         store.put("baseline", baseline.serialize());
         store.put("fuel_cal", String.format(Locale.US, "%.4f", fuel.calibration));
         if (!Double.isNaN(fuel.pricePerGal)) store.put("fuel_price", String.format(Locale.US, "%.3f", fuel.pricePerGal));
@@ -338,7 +350,7 @@ public class TruckEngine {
         clusterFailures = 0;
         long lastDiag = 0;
 
-        long lastMedium = 0, lastSlow = 0, lastAtf = 0, lastCluster = 0, lastCodes = 0, lastMode06 = clock.now() - 15 * 60000L + 5 * 60000L;
+        long lastMedium = 0, lastSlow = 0, lastAtf = 0, lastCluster = 0, lastWheels = 0, lastBrakeSw = 0, lastFluid = 0, lastCodes = 0, lastMode06 = clock.now() - 15 * 60000L + 5 * 60000L;
         long lastCycle = clock.now();
         int silentCycles = 0;
         List<Integer> mode06Queue = new ArrayList<Integer>();
@@ -357,6 +369,17 @@ public class TruckEngine {
                 lastSlow = now;
             }
             if (enhancedFailures < 10 && now - lastAtf >= 3000) { pollEnhanced(obd, now); lastAtf = now; }
+            {
+                double k = live.get(Sig.SPEED_OBD, now, 3000);
+                boolean moving = !Double.isNaN(k) && k > 5;
+                boolean doWheels = moving && absWheelFails < 10 && !brakes.wheelsRejected && now - lastWheels >= 1000;
+                boolean doSw = absSwitchFails < 10 && now - lastBrakeSw >= (moving ? 1000 : 4000);
+                boolean doFluid = absFluidFails < 10 && now - lastFluid >= 5000;
+                if (doWheels || doSw || doFluid) pollAbs(obd, now, doWheels, doSw, doFluid);
+                if (doWheels) lastWheels = now;
+                if (doSw) lastBrakeSw = now;
+                if (doFluid) lastFluid = now;
+            }
             if (!fuel.pidLevelSupported && clusterFailures < 10 && now - lastCluster >= 5000) { pollCluster(obd, now); lastCluster = now; }
             if (diagMode && now - lastDiag >= 2500) {
                 for (String req : slow) pollMode01(obd, req, now);
@@ -482,6 +505,37 @@ public class TruckEngine {
         obd.elm().setHeader(ObdClient.BROADCAST);
     }
 
+    /**
+     * ABS module (7B0) requests from the OBDb community scans: 21 03 wheel speeds, 21 1F brake pedal / parking brake,
+     * 21 1D brake fluid reservoir switch. Each stops after 10 unanswered tries.
+     */
+    private void pollAbs(ObdClient obd, long now, boolean wheels, boolean sw, boolean fluid) throws IOException {
+        double obdKmh = live.get(Sig.SPEED_OBD, now, 3000), kmh = live.get(Sig.SPEED, now, 3000);
+        if (wheels) {
+            byte[] p = obd.requestFirst(ObdClient.ABS, "2103");
+            if (p != null && p.length >= 6 && (p[1] & 0xFF) == 0x03) {
+                absWheelFails = 0;
+                int[] raw = {p[2] & 0xFF, p[3] & 0xFF, p[4] & 0xFF, p[5] & 0xFF};
+                brakes.onWheels(raw, obdKmh, accel, now);
+            } else absWheelFails++;
+        }
+        if (sw) {
+            byte[] p = obd.requestFirst(ObdClient.ABS, "211F");
+            if (p != null && p.length >= 3 && (p[1] & 0xFF) == 0x1F) {
+                absSwitchFails = 0;
+                brakes.onBrakeSwitches((p[2] & 0x80) != 0, (p[2] & 0x40) != 0, kmh, now);
+            } else absSwitchFails++;
+        }
+        if (fluid) {
+            byte[] p = obd.requestFirst(ObdClient.ABS, "211D");
+            if (p != null && p.length >= 3 && (p[1] & 0xFF) == 0x1D) {
+                absFluidFails = 0;
+                brakes.onReservoir((p[2] & 0x40) != 0, now);
+            } else absFluidFails++;
+        }
+        obd.elm().setHeader(ObdClient.BROADCAST);
+    }
+
     /** True once the gauge cluster has answered with a fuel level. */
     public volatile boolean clusterAvailable = false;
 
@@ -516,6 +570,19 @@ public class TruckEngine {
             live.put(Sig.GEAR, gear.gear, now);
             live.put(Sig.RANGE_LOW, gear.isLowRange() ? 1 : 0, now);
             if (!Double.isNaN(gear.slipRpm)) live.put(Sig.TCC_SLIP, gear.slipRpm, now);
+            // Acceleration from fresh speed readings only (m/s², negative when slowing).
+            long st = live.time(Sig.SPEED_OBD);
+            if (st != prevKmhTime) {
+                if (!Double.isNaN(prevKmh) && prevKmhTime > 0) {
+                    double sdt = (st - prevKmhTime) / 1000.0;
+                    if (sdt > 0.15 && sdt < 3) {
+                        double a = (kmh - prevKmh) / 3.6 / sdt;
+                        accel = Double.isNaN(accel) ? a : accel + (a - accel) * 0.6;
+                    }
+                }
+                prevKmh = kmh; prevKmhTime = st;
+            }
+            brakes.onMotion(kmh, accel, now);
         }
         boolean isRunning = !Double.isNaN(rpm) && rpm > 400;
         if (!isRunning && !Double.isNaN(rpm)) {
@@ -525,9 +592,24 @@ public class TruckEngine {
         if (isRunning && !wasRunning) {
             health.onKeyOnVoltage(preStartVoltage, now);
             fuel.resetTrip();
+            coldStart.onEngineStart(now);
+            brakes.newDrive();
             store.logEvent(now, "trip", "Engine started at " + Math.round(odometer) + " mi");
         }
         wasRunning = isRunning;
+
+        // Cold-start advice and the drive log.
+        String cs = coldStart.update(live.get(Sig.IAT, now, 60000), live.get(Sig.ECT, now, 60000), now);
+        if (cs != null) {
+            store.logEvent(now, "cold_start", cs);
+            if (coldStartAdvice) speak("cold", cs, 0, 0);
+        }
+        if (!Double.isNaN(coldStart.lastOutsideF)) trips.noteOutside(coldStart.lastOutsideF);
+        trips.noteHardStops(brakes.hardStops);
+        com.tacolink.core.analysis.TripLog.Trip done = trips.update(live, now, dt, isRunning, !Double.isNaN(rpm), odometer);
+        if (done != null) endTrip(done, now);
+        for (Finding f : brakes.takeRaised()) health.report(f, now);
+        for (String id : brakes.takeResolved()) health.resolve(id);
 
         health.speedWarnOn = profile.speedWarnOn;
         health.speedLimitMph = profile.speedWarnMph;
@@ -543,11 +625,48 @@ public class TruckEngine {
 
         for (Finding f : health.takeNewlyRaised()) {
             store.logEvent(now, "finding", f.severity.label + ": " + f.title);
+            trips.noteIssue(f.title);
             announce(f, now);
         }
     }
 
     private final Map<String, Integer> spokenSeverity = new HashMap<String, Integer>();
+
+    private static final int MAX_TRIPS = 300;
+
+    /** A drive finished: keep it (unless it was just moving the truck a few feet) and say the summary. */
+    private void endTrip(com.tacolink.core.analysis.TripLog.Trip t, long now) {
+        if (t.miles < 0.3 && t.sec < 120) return;
+        String all = store.get("trips", "");
+        StringBuilder sb = new StringBuilder(t.serialize()).append('\n').append(all);
+        String[] lines = sb.toString().split("\n");
+        if (lines.length > MAX_TRIPS) {
+            sb.setLength(0);
+            for (int i = 0; i < MAX_TRIPS; i++) sb.append(lines[i]).append('\n');
+        }
+        store.put("trips", sb.toString());
+        store.logEvent(now, "trip_end", String.format(Locale.US, "%.1f mi, %.0f min", t.miles, t.minutes()));
+        if (tripSummary && t.miles >= 1) {
+            String due = null;
+            try {
+                for (MaintenancePlanner.Due d : maintenance()) {
+                    if (d.status == MaintenancePlanner.Status.SERVICE) { due = d.item.name.toLowerCase(Locale.US); break; }
+                }
+            } catch (RuntimeException e) { }
+            speak("trip", com.tacolink.core.analysis.TripLog.summary(t, due), 0, 0);
+        }
+    }
+
+    /** Saved drives, newest first. */
+    public List<com.tacolink.core.analysis.TripLog.Trip> driveLog() {
+        List<com.tacolink.core.analysis.TripLog.Trip> out = new ArrayList<com.tacolink.core.analysis.TripLog.Trip>();
+        for (String line : store.get("trips", "").split("\n")) {
+            if (line.trim().length() == 0) continue;
+            com.tacolink.core.analysis.TripLog.Trip t = com.tacolink.core.analysis.TripLog.Trip.parse(line.trim());
+            if (t != null) out.add(t);
+        }
+        return out;
+    }
 
     /**
      * Every new issue is spoken once, when it appears, and then only listed on screen. It's spoken again only if it

@@ -31,6 +31,9 @@ public class LiveData {
 
     public synchronized boolean has(String sig) { return values.containsKey(sig); }
 
+    /** When this signal was last updated (ms), or -1. */
+    public synchronized long time(String sig) { Long t = times.get(sig); return t == null ? -1 : t; }
+
     public synchronized Map<String, Double> snapshot() { return new HashMap<String, Double>(values); }
 
     public synchronized void clear() { values.clear(); times.clear(); }

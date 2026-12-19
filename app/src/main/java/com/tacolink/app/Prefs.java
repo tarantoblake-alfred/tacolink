@@ -22,6 +22,10 @@ public final class Prefs {
 
     public boolean voiceAlerts() { return sp.getBoolean("voice", true); }
     public void setVoiceAlerts(boolean v) { sp.edit().putBoolean("voice", v).apply(); }
+    public boolean coldStartAdvice() { return sp.getBoolean("cold_start", true); }
+    public void setColdStartAdvice(boolean v) { sp.edit().putBoolean("cold_start", v).apply(); }
+    public boolean tripSummary() { return sp.getBoolean("trip_summary", true); }
+    public void setTripSummary(boolean v) { sp.edit().putBoolean("trip_summary", v).apply(); }
     public String voiceName() { return sp.getString("voice_name", ""); }
     public void setVoiceName(String v) { sp.edit().putString("voice_name", v).apply(); }
     /** Address the driver as "Sir" in spoken alerts. */

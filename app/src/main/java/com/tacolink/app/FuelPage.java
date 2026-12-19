@@ -40,6 +40,9 @@ public class FuelPage extends Page {
         bottom.addView(Ui.button(ctx(), "Reset trip", new View.OnClickListener() {
             public void onClick(View v) { engine().fuel.resetTrip(); refresh(); }
         }), Ui.margins(ctx(), LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 6));
+        bottom.addView(Ui.button(ctx(), "Drive log", new View.OnClickListener() {
+            public void onClick(View v) { driveLog(); }
+        }), Ui.margins(ctx(), LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 6));
         history = Ui.text(ctx(), "", 14, Ui.MUTED, false);
         history.setPadding(dp(12), 0, 0, 0);
         bottom.addView(history, Ui.weight(1));
@@ -104,5 +107,39 @@ public class FuelPage extends Page {
                         act.toast(Double.isNaN(mpg) ? "Saved" : String.format(Locale.US, "Saved · that tank: %.1f mpg", mpg));
                     }
                 }).setNegativeButton("Cancel", null).show();
+    }
+
+    /** Every saved drive, newest first: distance, time, MPG, top temperatures, hard stops and anything that came up. */
+    private void driveLog() {
+        java.util.List<com.tacolink.core.analysis.TripLog.Trip> log = engine().driveLog();
+        LinearLayout box = Ui.vbox(ctx());
+        box.setPadding(dp(18), dp(8), dp(18), dp(8));
+        if (log.isEmpty()) {
+            box.addView(Ui.text(ctx(), "No drives yet. Each drive is saved here when you shut the engine off.", 16, Ui.MUTED, false));
+        }
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("EEE MMM d · h:mm a", Locale.US);
+        double price = engine().fuel.pricePerGal;
+        for (com.tacolink.core.analysis.TripLog.Trip t : log) {
+            LinearLayout c = Ui.card(ctx());
+            double mpg = t.mpg();
+            c.addView(Ui.text(ctx(), df.format(new java.util.Date(t.startMs)), 14, Ui.MUTED, false));
+            c.addView(Ui.text(ctx(), String.format(Locale.US, "%.1f mi · %d min%s%s", t.miles, Math.round(t.minutes()),
+                    Double.isNaN(mpg) || t.miles < 2 ? "" : String.format(Locale.US, " · %.1f mpg", mpg),
+                    Double.isNaN(price) || t.gallons < 0.05 ? "" : String.format(Locale.US, " · $%.2f", t.gallons * price)), 19, Ui.TEXT, true));
+            StringBuilder sb = new StringBuilder();
+            if (!Double.isNaN(t.maxEctC)) sb.append("Coolant max ").append(Math.round(t.maxEctC * 9 / 5 + 32)).append("°F");
+            if (!Double.isNaN(t.maxAtfC)) sb.append(sb.length() > 0 ? " · " : "").append("Trans max ").append(Math.round(t.maxAtfC * 9 / 5 + 32)).append("°F");
+            sb.append(sb.length() > 0 ? " · " : "").append("Top ").append(Math.round(t.maxMph)).append(" mph");
+            if (t.idleSec > 60) sb.append(" · Idle ").append(Math.round(t.idleSec / 60)).append(" min");
+            if (t.hardStops > 0) sb.append(" · ").append(t.hardStops).append(t.hardStops == 1 ? " hard stop" : " hard stops");
+            if (!Double.isNaN(t.outsideF)) sb.append(" · Started at ").append(Math.round(t.outsideF)).append("°F");
+            c.addView(Ui.text(ctx(), sb.toString(), 14, Ui.MUTED, false));
+            c.addView(Ui.text(ctx(), t.issues.isEmpty() ? "No issues" : "Came up: " + t.issues.toString().replaceAll("^\\[|\\]$", ""), 14,
+                    t.issues.isEmpty() ? Ui.OK : Ui.WATCH, false));
+            box.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 4));
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(ctx());
+        sv.addView(box);
+        Ui.dialog(act).setTitle("Drive log (" + log.size() + ")").setView(sv).setPositiveButton("Close", null).show();
     }
 }

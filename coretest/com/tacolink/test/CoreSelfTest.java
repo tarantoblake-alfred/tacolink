@@ -152,6 +152,10 @@ public class CoreSelfTest {
         Result healthy = drive(new SimulatedTruck.Faults(), 40);
         check("fuel level read from the gauge cluster (no PID 2F)", healthy.cluster && "gauge".equals(healthy.levelSource), healthy.levelSource);
         check("cluster fuel level matches the tank", Math.abs(healthy.fuelLevel - (62 - 2400 / 120.0)) < 5, String.format("%.1f%%", healthy.fuelLevel));
+        check("wheel speeds verified against the speedometer", healthy.wheelsVerified, "");
+        check("healthy truck: no brake/wheel warnings", !names(healthy.findings).contains("wheel_") && !hasId(healthy.findings, "brake_fluid")
+                && !hasId(healthy.findings, "abs_gentle") && !hasId(healthy.findings, "parking_brake"), names(healthy.findings));
+        check("no cold-start talk on a warm day", !joined(healthy.spoken).contains("degrees out"), "");
         check("fuel range shows", healthy.range > 50 && healthy.range < 400, String.format("%.0f mi", healthy.range));
         int warnings = 0;
         for (Finding f : healthy.findings) if (f.severity.ordinal() >= Finding.Severity.WARNING.ordinal()) warnings++;
@@ -305,6 +309,51 @@ public class CoreSelfTest {
             check("sloshing smoothed out", Math.abs(sl.clusterPct - 40 / 79.87 * 100) < 2, String.format("%.1f%%", sl.clusterPct));
         }
 
+        // ---- cold start + drive log + trip summary ----
+        {
+            SimulatedTruck.Faults cf = new SimulatedTruck.Faults();
+            cf.outsideC = -8; cf.engineOffAt = 600;
+            Result rc = drive(cf, 12);
+            String sp = joined(rc.spoken);
+            check("cold start advice spoken", sp.contains("It's 18 degrees out"), sp.length() > 160 ? sp.substring(0, 160) : sp);
+            check("warmed-up notice spoken", sp.contains("warmed up"), "");
+            check("drive saved to the log", rc.trips == 1, "" + rc.trips);
+            com.tacolink.core.analysis.TripLog.Trip trp = rc.trips > 0 ? rc.log.get(0) : null;
+            check("drive log numbers", trp != null && trp.miles > 1.5 && trp.miles < 6 && trp.minutes() > 7 && trp.minutes() < 11
+                    && Math.round(trp.outsideF) == 18, trp == null ? "" : trp.serialize());
+            check("trip summary spoken at shut-off", sp.contains("That drive was") && sp.contains("miles per gallon"), "");
+            System.out.println("  Summary: " + (rc.spoken.isEmpty() ? "" : rc.spoken.get(rc.spoken.size() - 1)));
+        }
+        // ---- brake and wheel-bearing watch ----
+        {
+            SimulatedTruck.Faults bf = new SimulatedTruck.Faults();
+            bf.bearingFrontLeft = true; bf.brakeFluidLow = true;
+            Result rb = drive(bf, 30);
+            Finding flw = byId(rb.findings, "wheel_unsteady_1");
+            check("bad front-left bearing flagged", flw != null, names(rb.findings));
+            check("only the front-left wheel flagged", !hasId(rb.findings, "wheel_unsteady_0") && !hasId(rb.findings, "wheel_unsteady_2") && !hasId(rb.findings, "wheel_unsteady_3"), names(rb.findings));
+            check("low brake fluid flagged", hasId(rb.findings, "brake_fluid"), names(rb.findings));
+            check("wheel issue spoken", joined(rb.spoken).contains("front left wheel speed signal"), "");
+        }
+        {
+            com.tacolink.core.analysis.BrakeWheelWatch w = new com.tacolink.core.analysis.BrakeWheelWatch();
+            long t = 0;
+            for (int i = 0; i < 40; i++) w.onWheels(new int[]{78, 78, 78, 78}, 100, 0, t += 1000);
+            check("wheel watch verifies", w.wheelsVerified, "");
+            w.newDrive();
+            java.util.Random rnd = new java.util.Random(1);
+            for (int i = 0; i < 1900; i++) { int[] rw = new int[4]; for (int j = 0; j < 4; j++) rw[j] = 78 + (rnd.nextDouble() < 0.3 ? 1 : 0); w.onWheels(rw, 100, 0, t += 1000); }
+            check("learned normal wheel offsets", w.baseSamples >= 1800, "" + w.baseSamples);
+            check("no offset warning when normal", w.takeRaised().isEmpty(), "");
+            w.newDrive();
+            for (int i = 0; i < 400; i++) { int[] rw = {78, 78, 81, 78}; w.onWheels(rw, 100, 0, t += 1000); }
+            List<Finding> got = w.takeRaised();
+            check("low rear-right tire spotted (turning faster)", !got.isEmpty() && got.get(got.size() - 1).id.equals("wheel_offset_2"), got.isEmpty() ? "none" : got.get(got.size() - 1).title);
+            com.tacolink.core.analysis.ColdStart cs = new com.tacolink.core.analysis.ColdStart();
+            cs.onEngineStart(0);
+            check("warm engine: no cold-start talk", cs.update(-5, 80, 1000) == null, "");
+        }
+
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
@@ -322,7 +371,7 @@ public class CoreSelfTest {
 
     static final class Result {
         List<Finding> findings; List<String> spoken = new ArrayList<String>(); List<String> answers = new ArrayList<String>();
-        double miles, mpg, atf, fuelLevel, range; int samples, maxGear; String levelSource; boolean cluster;
+        double miles, mpg, atf, fuelLevel, range; int samples, maxGear; String levelSource; boolean cluster; int trips; boolean wheelsVerified; List<com.tacolink.core.analysis.TripLog.Trip> log;
     }
 
     static Result drive(SimulatedTruck.Faults faults, int minutes) throws Exception {
@@ -372,6 +421,9 @@ public class CoreSelfTest {
         res.range = eng.live.get(Sig.RANGE_MILES);
         res.levelSource = eng.fuel.levelSource;
         res.cluster = eng.clusterAvailable;
+        res.log = eng.driveLog();
+        res.trips = res.log.size();
+        res.wheelsVerified = eng.brakes.wheelsVerified;
         return res;
     }
 
@@ -386,6 +438,7 @@ public class CoreSelfTest {
     static boolean hasId(List<Finding> l, String id) { return byId(l, id) != null; }
     static Finding byId(List<Finding> l, String id) { for (Finding f : l) if (f.id.equals(id)) return f; return null; }
     static String names(List<Finding> l) { StringBuilder sb = new StringBuilder(); for (Finding f : l) sb.append(f.id).append(' '); return sb.toString(); }
+    static String joined(List<String> l) { StringBuilder sb = new StringBuilder(); for (String x : l) sb.append(x).append(" | "); return sb.toString(); }
     static String pad(String s, int n) { StringBuilder sb = new StringBuilder(s); while (sb.length() < n) sb.append(' '); return sb.toString(); }
     static String indent(String s) { return "    " + s.replace("\n", "\n    "); }
 }

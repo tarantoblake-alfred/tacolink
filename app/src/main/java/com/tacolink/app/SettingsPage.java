@@ -148,6 +148,16 @@ public class SettingsPage extends Page {
             public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setFormal(on); }
         });
         alerts.addView(sir);
+        final Switch cold = sw("Cold-start advice (\"It's 18 degrees, take it easy...\")", app.prefs.coldStartAdvice());
+        cold.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setColdStartAdvice(on); engine().coldStartAdvice = on; }
+        });
+        alerts.addView(cold);
+        final Switch tripSw = sw("Spoken trip summary when I shut off", app.prefs.tripSummary());
+        tripSw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) { app.prefs.setTripSummary(on); engine().tripSummary = on; }
+        });
+        alerts.addView(tripSw);
         LinearLayout vrow = Ui.hbox(ctx());
         vrow.addView(Ui.button(ctx(), "Choose voice", new View.OnClickListener() { public void onClick(View v) { pickVoice(); } }));
         View g = new View(ctx()); g.setLayoutParams(new LinearLayout.LayoutParams(dp(8), 1)); vrow.addView(g);
