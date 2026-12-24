@@ -58,6 +58,9 @@ public final class TacomaSchedule {
         l.add(new MaintenanceItem("chassis_fasteners", "Chassis fastener re-torque", 5000, M6, BOLT));
         l.add(new MaintenanceItem("susp_bolts", "Suspension bolt re-torque", 5000, M6,
                 "Control arm, shock and spring bolts. Torque control-arm pivot bolts with the truck at ride height so the bushings aren't preloaded."));
+        l.add(new MaintenanceItem("uca_grease", "Grease JBA UCAs", 3500, M6,
+                "Grease the JBA upper control arm ball joints and pivot bushings through their zerk fittings until fresh grease shows. "
+                        + "Wipe off the old grease and dirt first; do it sooner after water crossings or mud."));
         l.add(new MaintenanceItem("seat_bolts", "Seat mounting bolt re-torque", 5000, M6, BOLT));
         l.add(new MaintenanceItem("ubolts", "Rear axle U-bolt re-torque", 5000, M6, "Tighten in a cross pattern; new springs settle, so check these early and often."));
         l.add(new MaintenanceItem("front_bumper", "Front bumper mounting bolt re-torque", 5000, M6, BOLT));

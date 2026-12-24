@@ -40,7 +40,158 @@ public class ServicePage extends Page {
 
     public String title() { return "Service"; }
 
+    private LinearLayout maintView, modsView, modList;
+    private TextView tabMaint, tabMods, modsHeader;
+    private boolean showingMods;
+    private String modSignature = "";
+
     protected View build() {
+        LinearLayout outer = Ui.vbox(ctx());
+        // Tabs: Maintenance | Mods
+        LinearLayout tabs = Ui.hbox(ctx());
+        tabMaint = tab("Maintenance", false);
+        tabMods = tab("Mods", true);
+        tabs.addView(tabMaint);
+        tabs.addView(space());
+        tabs.addView(tabMods);
+        outer.addView(tabs, Ui.margins(ctx(), LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0));
+        View rule = new View(ctx());
+        rule.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        rl.setMargins(0, dp(6), 0, dp(8));
+        outer.addView(rule, rl);
+        maintView = buildMaintenance();
+        modsView = buildMods();
+        outer.addView(maintView, Ui.vweight(1));
+        outer.addView(modsView, Ui.vweight(1));
+        setTab(false);
+        return outer;
+    }
+
+    private TextView tab(String text, final boolean mods) {
+        TextView t = Ui.caps(ctx(), text, 15, Ui.MUTED);
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setTab(mods); } });
+        return t;
+    }
+
+    private void setTab(boolean mods) {
+        showingMods = mods;
+        maintView.setVisibility(mods ? View.GONE : View.VISIBLE);
+        modsView.setVisibility(mods ? View.VISIBLE : View.GONE);
+        tabMaint.setTextColor(mods ? Ui.MUTED : Ui.ACCENT);
+        tabMods.setTextColor(mods ? Ui.ACCENT : Ui.MUTED);
+        tabMaint.setBackground(mods ? null : Ui.framed(ctx(), Ui.ACCENT_BG, Ui.ACCENT_LINE, 10));
+        tabMods.setBackground(mods ? Ui.framed(ctx(), Ui.ACCENT_BG, Ui.ACCENT_LINE, 10) : null);
+        signature = ""; modSignature = "";
+        refresh();
+    }
+
+    // ---------------- Mods tab ----------------
+
+    private LinearLayout buildMods() {
+        LinearLayout root = Ui.vbox(ctx());
+        LinearLayout top = Ui.hbox(ctx());
+        modsHeader = Ui.number(ctx(), "", 26, Ui.TEXT);
+        top.addView(modsHeader, Ui.weight(1));
+        top.addView(Ui.primary(ctx(), "Add mod", new View.OnClickListener() { public void onClick(View v) { modDialog(null); } }));
+        root.addView(top);
+        modList = Ui.vbox(ctx());
+        ScrollView sv = new ScrollView(ctx());
+        sv.addView(modList);
+        LinearLayout.LayoutParams lp = Ui.vweight(1);
+        lp.setMargins(0, dp(8), 0, 0);
+        root.addView(sv, lp);
+        return root;
+    }
+
+    private List<ServiceRecord> mods() {
+        List<ServiceRecord> out = new ArrayList<ServiceRecord>();
+        for (ServiceRecord r : engine().store().loadRecords()) if (r.isModification()) out.add(r);
+        java.util.Collections.sort(out, new java.util.Comparator<ServiceRecord>() {
+            public int compare(ServiceRecord a, ServiceRecord b) { int c = Long.compare(b.epochDay, a.epochDay); return c != 0 ? c : Long.compare(b.id, a.id); }
+        });
+        return out;
+    }
+
+    private void refreshMods() {
+        List<ServiceRecord> list = mods();
+        StringBuilder sig = new StringBuilder();
+        for (ServiceRecord r : list) sig.append(r.id).append(',');
+        if (sig.toString().equals(modSignature)) return;
+        modSignature = sig.toString();
+        modsHeader.setText(list.isEmpty() ? "No mods logged yet" : list.size() + (list.size() == 1 ? " mod logged" : " mods logged"));
+        modList.removeAllViews();
+        if (list.isEmpty()) {
+            modList.addView(Ui.text(ctx(), "Tap Add mod to log an upgrade or install: what you did, the date and the miles.", 16, Ui.MUTED, false));
+        }
+        for (final ServiceRecord r : list) {
+            LinearLayout c = Ui.card(ctx());
+            c.setPadding(dp(16), dp(12), dp(16), dp(12));
+            c.addView(Ui.text(ctx(), r.description, 18, Ui.TEXT, true));
+            c.addView(Ui.text(ctx(), date(r.epochDay) + "  ·  " + Units.miles(r.odometer)
+                    + (r.cost > 0 ? String.format(Locale.US, "  ·  $%,.2f", r.cost) : ""), 14, Ui.MUTED, false));
+            if (r.notes != null && r.notes.length() > 0) c.addView(Ui.text(ctx(), r.notes, 14, Ui.MUTED, false));
+            c.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { modDialog(r); } });
+            modList.addView(c, Ui.margins(ctx(), LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 3));
+        }
+    }
+
+    /** Add a mod (existing == null) or edit/delete one. */
+    private void modDialog(final ServiceRecord existing) {
+        LinearLayout form = Ui.vbox(ctx());
+        form.setPadding(dp(20), dp(10), dp(20), dp(10));
+        form.addView(label("What did you install or change?"));
+        final EditText what = Ui.input(ctx(), "e.g. Installed JBA upper control arms", existing == null ? "" : existing.description, false);
+        what.setSingleLine(false);
+        what.setMinLines(2);
+        form.addView(what);
+        form.addView(label("Date"));
+        final DateField when = new DateField(existing == null ? engine().today() : existing.epochDay);
+        form.addView(when.button);
+        form.addView(label("Miles"));
+        final EditText odo = Ui.input(ctx(), "Odometer (miles)", Long.toString(Math.round(existing == null ? engine().odometer() : existing.odometer)), true);
+        form.addView(odo);
+        form.addView(label("Notes (optional)"));
+        final EditText notes = Ui.input(ctx(), "Brand, part number, shop...", existing == null ? "" : existing.notes, false);
+        form.addView(notes);
+        final EditText cost = Ui.input(ctx(), "Cost $ (optional)", existing == null || existing.cost <= 0 ? "" : String.format(Locale.US, "%.2f", existing.cost), true);
+        form.addView(cost);
+        ScrollView sv = new ScrollView(ctx());
+        sv.addView(form);
+        android.app.AlertDialog.Builder b = Ui.dialog(act).setTitle(existing == null ? "Add mod" : "Edit mod").setView(sv)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface di, int w) {
+                        String text = what.getText().toString().trim();
+                        if (text.length() == 0) { act.toast("Type what you installed"); return; }
+                        ServiceRecord m = new ServiceRecord(when.epochDay, parse(odo.getText().toString(), engine().odometer()), text, ServiceRecord.MODIFICATION);
+                        m.notes = notes.getText().toString().trim();
+                        m.cost = parse(cost.getText().toString(), 0);
+                        m.shop = "";
+                        if (existing != null) engine().deleteService(existing.id);
+                        engine().logService(m);
+                        modSignature = "";
+                        refresh();
+                        act.toast(existing == null ? "Mod logged" : "Mod updated");
+                    }
+                })
+                .setNegativeButton("Cancel", null);
+        if (existing != null) {
+            b.setNeutralButton("Delete", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface di, int w) {
+                    engine().deleteService(existing.id);
+                    modSignature = "";
+                    refresh();
+                    act.toast("Mod deleted");
+                }
+            });
+        }
+        b.show();
+    }
+
+    // ---------------- Maintenance tab ----------------
+
+    private LinearLayout buildMaintenance() {
         LinearLayout root = Ui.vbox(ctx());
         LinearLayout top = Ui.hbox(ctx());
         LinearLayout info = Ui.vbox(ctx());
@@ -73,6 +224,8 @@ public class ServicePage extends Page {
     }
 
     public void refresh() {
+        if (maintView == null) return;
+        if (showingMods) { refreshMods(); return; }
         TruckEngine e = engine();
         double odo = e.odometer();
         List<MaintenancePlanner.Due> plan = e.maintenance();
@@ -223,28 +376,6 @@ public class ServicePage extends Page {
         final EditText odo = Ui.input(ctx(), "Odometer (miles)", Long.toString(Math.round(engine().odometer())), true);
         form.addView(odo);
         form.addView(label("What was done"));
-        // Modification log first: anything typed in, like "Installed new upper control arms".
-        final CheckBox modBox = new CheckBox(ctx());
-        modBox.setText("Modification log (type what you did)");
-        modBox.setTextColor(Ui.ACCENT);
-        modBox.setTextSize(17);
-        form.addView(modBox);
-        final EditText modText = Ui.input(ctx(), "e.g. Installed new upper control arms", "", false);
-        modText.setSingleLine(false);
-        modText.setMinLines(2);
-        modText.setVisibility(View.GONE);
-        form.addView(modText);
-        modBox.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                modText.setVisibility(on ? View.VISIBLE : View.GONE);
-                if (on) modText.requestFocus();
-            }
-        });
-        View divider = new View(ctx());
-        divider.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-        dl.setMargins(0, dp(8), 0, dp(6));
-        form.addView(divider, dl);
         final List<CheckBox> boxes = new ArrayList<CheckBox>();
         final List<MaintenanceItem> items = TacomaSchedule.items();
         for (MaintenanceItem it : items) {
@@ -265,18 +396,6 @@ public class ServicePage extends Page {
                 .setPositiveButton("Save", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface di, int w) {
                         double odoVal = parse(odo.getText().toString(), engine().odometer());
-                        String mod = modText.getText().toString().trim();
-                        if (modBox.isChecked() && mod.length() == 0) { act.toast("Type what you did for the modification log"); return; }
-                        boolean anyItem = false;
-                        for (CheckBox b : boxes) anyItem |= b.isChecked();
-                        if (modBox.isChecked()) {
-                            ServiceRecord m = new ServiceRecord(when.epochDay, odoVal, mod, ServiceRecord.MODIFICATION);
-                            m.cost = anyItem ? 0 : parse(cost.getText().toString(), 0);
-                            m.shop = shop.getText().toString().trim();
-                            if (!anyItem) m.notes = descr.getText().toString().trim();
-                            engine().logService(m);
-                            if (!anyItem) { saved("Modification logged"); return; }
-                        }
                         ServiceRecord r = new ServiceRecord();
                         r.odometer = odoVal;
                         r.epochDay = when.epochDay;
@@ -300,7 +419,8 @@ public class ServicePage extends Page {
     }
 
     private void historyDialog() {
-        final List<ServiceRecord> recs = engine().store().loadRecords();
+        final List<ServiceRecord> recs = new ArrayList<ServiceRecord>();
+        for (ServiceRecord r : engine().store().loadRecords()) if (!r.isModification()) recs.add(r);   // mods have their own tab
         if (recs.isEmpty()) {
             Ui.dialog(act).setTitle("Service history").setMessage("Nothing logged yet.").setPositiveButton("OK", null).show();
             return;
@@ -313,7 +433,7 @@ public class ServicePage extends Page {
         for (int i = 0; i < recs.size(); i++) {
             ServiceRecord r = recs.get(i);
             total += r.cost;
-            lines[i] = date(r.epochDay) + " · " + Units.miles(r.odometer) + "\n" + (r.isModification() ? "MOD: " : "") + r.description
+            lines[i] = date(r.epochDay) + " · " + Units.miles(r.odometer) + "\n" + r.description
                     + (r.cost > 0 ? String.format(Locale.US, " · $%.2f", r.cost) : "")
                     + (r.notes != null && r.notes.length() > 0 ? "\n" + r.notes : "");
         }

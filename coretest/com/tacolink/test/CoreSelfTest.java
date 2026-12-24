@@ -115,7 +115,7 @@ public class CoreSelfTest {
         System.out.println("== Maintenance planner");
         long today = 20783; // 2026-11-26
         java.util.List<com.tacolink.core.service.MaintenanceItem> items = com.tacolink.core.service.TacomaSchedule.items();
-        check("45 items in the list", items.size() == 45, "" + items.size());
+        check("46 items in the list", items.size() == 46, "" + items.size());
         List<ServiceRecord> hist = ServiceRecord.seed(today, 168000);
         List<MaintenancePlanner.Due> plan = MaintenancePlanner.plan(items, hist, 168000, today, 1 | 4);
         check("oil GOOD right after service", find(plan, "oil").status == MaintenancePlanner.Status.GOOD, find(plan, "oil").summary);
