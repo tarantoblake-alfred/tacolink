@@ -132,7 +132,6 @@ public class FuelPage extends Page {
             sb.append(sb.length() > 0 ? " · " : "").append("Top ").append(Math.round(t.maxMph)).append(" mph");
             if (t.idleSec > 60) sb.append(" · Idle ").append(Math.round(t.idleSec / 60)).append(" min");
             if (t.hardStops > 0) sb.append(" · ").append(t.hardStops).append(t.hardStops == 1 ? " hard stop" : " hard stops");
-            if (!Double.isNaN(t.outsideF)) sb.append(" · Started at ").append(Math.round(t.outsideF)).append("°F");
             c.addView(Ui.text(ctx(), sb.toString(), 14, Ui.MUTED, false));
             c.addView(Ui.text(ctx(), t.issues.isEmpty() ? "No issues" : "Came up: " + t.issues.toString().replaceAll("^\\[|\\]$", ""), 14,
                     t.issues.isEmpty() ? Ui.OK : Ui.WATCH, false));

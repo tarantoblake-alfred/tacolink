@@ -61,7 +61,6 @@ public class TruckEngine {
     public final Baseline baseline = new Baseline();
     public final HealthMonitor health;
     public final FuelTracker fuel = new FuelTracker();
-    public volatile com.tacolink.core.geo.CameraAlerts cameras = new com.tacolink.core.geo.CameraAlerts();
     public final TowingAdvisor towing;
     public final GearEstimator gear;
     private final Store store;
@@ -83,12 +82,9 @@ public class TruckEngine {
     private int clusterFailures = 0;
     private int absWheelFails = 0, absSwitchFails = 0, absFluidFails = 0;
 
-    /** Brake and wheel-bearing watch (ABS module), cold-start advice and the drive log. */
+    /** Brake and wheel-bearing watch (ABS module) and the drive log. */
     public final com.tacolink.core.analysis.BrakeWheelWatch brakes = new com.tacolink.core.analysis.BrakeWheelWatch();
-    public final com.tacolink.core.analysis.ColdStart coldStart = new com.tacolink.core.analysis.ColdStart();
     public final com.tacolink.core.analysis.TripLog trips = new com.tacolink.core.analysis.TripLog();
-    public volatile boolean coldStartAdvice = true;
-    public volatile boolean tripSummary = true;
     private double prevKmh = Double.NaN, accel = Double.NaN;
     private long prevKmhTime = -1;
     public volatile boolean atfAvailable = false;
@@ -592,19 +588,12 @@ public class TruckEngine {
         if (isRunning && !wasRunning) {
             health.onKeyOnVoltage(preStartVoltage, now);
             fuel.resetTrip();
-            coldStart.onEngineStart(now);
             brakes.newDrive();
             store.logEvent(now, "trip", "Engine started at " + Math.round(odometer) + " mi");
         }
         wasRunning = isRunning;
 
-        // Cold-start advice and the drive log.
-        String cs = coldStart.update(live.get(Sig.IAT, now, 60000), live.get(Sig.ECT, now, 60000), now);
-        if (cs != null) {
-            store.logEvent(now, "cold_start", cs);
-            if (coldStartAdvice) speak("cold", cs, 0, 0);
-        }
-        if (!Double.isNaN(coldStart.lastOutsideF)) trips.noteOutside(coldStart.lastOutsideF);
+        // Drive log.
         trips.noteHardStops(brakes.hardStops);
         com.tacolink.core.analysis.TripLog.Trip done = trips.update(live, now, dt, isRunning, !Double.isNaN(rpm), odometer);
         if (done != null) endTrip(done, now);
@@ -634,7 +623,7 @@ public class TruckEngine {
 
     private static final int MAX_TRIPS = 300;
 
-    /** A drive finished: keep it (unless it was just moving the truck a few feet) and say the summary. */
+    /** A drive finished: keep it unless it was just moving the truck a few feet. */
     private void endTrip(com.tacolink.core.analysis.TripLog.Trip t, long now) {
         if (t.miles < 0.3 && t.sec < 120) return;
         String all = store.get("trips", "");
@@ -646,15 +635,6 @@ public class TruckEngine {
         }
         store.put("trips", sb.toString());
         store.logEvent(now, "trip_end", String.format(Locale.US, "%.1f mi, %.0f min", t.miles, t.minutes()));
-        if (tripSummary && t.miles >= 1) {
-            String due = null;
-            try {
-                for (MaintenancePlanner.Due d : maintenance()) {
-                    if (d.status == MaintenancePlanner.Status.SERVICE) { due = d.item.name.toLowerCase(Locale.US); break; }
-                }
-            } catch (RuntimeException e) { }
-            speak("trip", com.tacolink.core.analysis.TripLog.summary(t, due), 0, 0);
-        }
     }
 
     /** Saved drives, newest first. */
@@ -683,15 +663,6 @@ public class TruckEngine {
         spokenSeverity.put(f.id, f.severity.ordinal());
         String text = f.spoken.length() > 0 ? f.spoken : f.title + ".";
         listener.onSpeak(text, f.severity == Finding.Severity.CRITICAL ? 2 : f.severity == Finding.Severity.INFO ? 0 : 1);
-    }
-
-    /** GPS fix from the head unit. Speaks a camera warning when one is coming up. */
-    public void onLocation(double lat, double lon, double bearingDeg, double speedMps) {
-        long now = clock.now();
-        com.tacolink.core.geo.CameraAlerts.Alert a = cameras.update(lat, lon, bearingDeg, speedMps, now);
-        if (a == null) return;
-        store.logEvent(now, "camera", a.spoken);
-        if (voiceAlerts && listener != null) listener.onSpeak(a.spoken, 1);
     }
 
     private void speak(String key, String text, int priority, long repeatMs) {

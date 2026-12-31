@@ -155,7 +155,6 @@ public class CoreSelfTest {
         check("wheel speeds verified against the speedometer", healthy.wheelsVerified, "");
         check("healthy truck: no brake/wheel warnings", !names(healthy.findings).contains("wheel_") && !hasId(healthy.findings, "brake_fluid")
                 && !hasId(healthy.findings, "abs_gentle") && !hasId(healthy.findings, "parking_brake"), names(healthy.findings));
-        check("no cold-start talk on a warm day", !joined(healthy.spoken).contains("degrees out"), "");
         check("fuel range shows", healthy.range > 50 && healthy.range < 400, String.format("%.0f mi", healthy.range));
         int warnings = 0;
         for (Finding f : healthy.findings) if (f.severity.ordinal() >= Finding.Severity.WARNING.ordinal()) warnings++;
@@ -235,37 +234,6 @@ public class CoreSelfTest {
         check("charging finding", hasId(a.findings, "charging_low"), names(a.findings));
 
         System.out.println();
-        // ---- camera alerts ----
-        {
-            com.tacolink.core.geo.CameraAlerts ca = new com.tacolink.core.geo.CameraAlerts();
-            ca.load(new java.io.StringReader("lat,lon,maker\n40.5000,-74.4000,Flock Safety\n40.5005,-74.4000,Flock Safety\n40.4300,-74.4000,Motorola\n40.4630,-74.4500,Flock Safety\n"));
-            check("cameras loaded", ca.size() == 4, "" + ca.size());
-            // driving north along lon -74.4, starting 1 mile south of the first camera
-            double lat0 = 40.5 - 1.0 / 69.0;
-            com.tacolink.core.geo.CameraAlerts.Alert first = null; int alerts = 0; long t0 = 0; double atMiles = 0;
-            for (int i = 0; i < 80; i++) {
-                double lat = lat0 + i * (0.02 / 69.0);
-                com.tacolink.core.geo.CameraAlerts.Alert ax = ca.update(lat, -74.4, 0, 20, t0 + i * 1000L);
-                if (ax != null) { alerts++; if (first == null) { first = ax; atMiles = ax.miles; } }
-            }
-            check("camera ahead announced once", alerts == 1, "" + alerts);
-            check("announced at about half a mile", first != null && atMiles <= 0.5 && atMiles > 0.4, first == null ? "none" : first.spoken + " " + atMiles);
-            check("cluster of two spoken together", first != null && first.count == 2 && first.spoken.contains("two Flock cameras"), first == null ? "" : first.spoken);
-            check("camera behind / to the side ignored", alerts == 1, "Motorola behind and Flock off to the west never spoken");
-            // flock only: approach the Motorola camera heading north from further south
-            com.tacolink.core.geo.CameraAlerts cb = new com.tacolink.core.geo.CameraAlerts();
-            cb.load(new java.io.StringReader("40.4300,-74.4000,Motorola\n"));
-            cb.flockOnly = true;
-            int n = 0;
-            for (int i = 0; i < 60; i++) if (cb.update(40.42 + i * 0.0003, -74.4, 0, 20, i * 1000L) != null) n++;
-            check("flock-only skips other makers", n == 0, "" + n);
-            cb.flockOnly = false;
-            com.tacolink.core.geo.CameraAlerts.Alert mm = null;
-            for (int i = 0; i < 60 && mm == null; i++) mm = cb.update(40.41 + i * 0.0003, -74.4, 0, 20, 10000000L + i * 1000L);
-            check("other makers called license plate cameras", mm != null && mm.spoken.contains("license plate camera"), mm == null ? "none" : mm.spoken);
-            check("stopped: no alerts", new com.tacolink.core.geo.CameraAlerts().update(40.49, -74.4, 0, 0, 0) == null, "");
-        }
-
         // ---- clearing warnings ----
         {
             com.tacolink.core.analysis.HealthMonitor hm = new com.tacolink.core.analysis.HealthMonitor(new com.tacolink.core.analysis.Baseline());
@@ -309,20 +277,15 @@ public class CoreSelfTest {
             check("sloshing smoothed out", Math.abs(sl.clusterPct - 40 / 79.87 * 100) < 2, String.format("%.1f%%", sl.clusterPct));
         }
 
-        // ---- cold start + drive log + trip summary ----
+        // ---- drive log ----
         {
             SimulatedTruck.Faults cf = new SimulatedTruck.Faults();
-            cf.outsideC = -8; cf.engineOffAt = 600;
+            cf.engineOffAt = 600;
             Result rc = drive(cf, 12);
-            String sp = joined(rc.spoken);
-            check("cold start advice spoken", sp.contains("It's 18 degrees out"), sp.length() > 160 ? sp.substring(0, 160) : sp);
-            check("warmed-up notice spoken", sp.contains("warmed up"), "");
             check("drive saved to the log", rc.trips == 1, "" + rc.trips);
             com.tacolink.core.analysis.TripLog.Trip trp = rc.trips > 0 ? rc.log.get(0) : null;
-            check("drive log numbers", trp != null && trp.miles > 1.5 && trp.miles < 6 && trp.minutes() > 7 && trp.minutes() < 11
-                    && Math.round(trp.outsideF) == 18, trp == null ? "" : trp.serialize());
-            check("trip summary spoken at shut-off", sp.contains("That drive was") && sp.contains("miles per gallon"), "");
-            System.out.println("  Summary: " + (rc.spoken.isEmpty() ? "" : rc.spoken.get(rc.spoken.size() - 1)));
+            check("drive log numbers", trp != null && trp.miles > 1.5 && trp.miles < 6 && trp.minutes() > 7 && trp.minutes() < 11, trp == null ? "" : trp.serialize());
+            check("nothing spoken at shut-off", !joined(rc.spoken).contains("That drive was"), "");
         }
         // ---- brake and wheel-bearing watch ----
         {
@@ -349,9 +312,6 @@ public class CoreSelfTest {
             for (int i = 0; i < 400; i++) { int[] rw = {78, 78, 81, 78}; w.onWheels(rw, 100, 0, t += 1000); }
             List<Finding> got = w.takeRaised();
             check("low rear-right tire spotted (turning faster)", !got.isEmpty() && got.get(got.size() - 1).id.equals("wheel_offset_2"), got.isEmpty() ? "none" : got.get(got.size() - 1).title);
-            com.tacolink.core.analysis.ColdStart cs = new com.tacolink.core.analysis.ColdStart();
-            cs.onEngineStart(0);
-            check("warm engine: no cold-start talk", cs.update(-5, 80, 1000) == null, "");
         }
 
         System.out.println(passed + " passed, " + failed + " failed");

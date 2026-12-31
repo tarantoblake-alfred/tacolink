@@ -22,10 +22,6 @@ public final class Prefs {
 
     public boolean voiceAlerts() { return sp.getBoolean("voice", true); }
     public void setVoiceAlerts(boolean v) { sp.edit().putBoolean("voice", v).apply(); }
-    public boolean coldStartAdvice() { return sp.getBoolean("cold_start", true); }
-    public void setColdStartAdvice(boolean v) { sp.edit().putBoolean("cold_start", v).apply(); }
-    public boolean tripSummary() { return sp.getBoolean("trip_summary", true); }
-    public void setTripSummary(boolean v) { sp.edit().putBoolean("trip_summary", v).apply(); }
     public String voiceName() { return sp.getString("voice_name", ""); }
     public void setVoiceName(String v) { sp.edit().putString("voice_name", v).apply(); }
     /** Address the driver as "Sir" in spoken alerts. */
@@ -38,12 +34,6 @@ public final class Prefs {
     public void setSetupDone(boolean v) { sp.edit().putBoolean("setup_done", v).apply(); }
     public boolean autoStart() { return sp.getBoolean("auto_start", true); }
     public void setAutoStart(boolean v) { sp.edit().putBoolean("auto_start", v).apply(); }
-    public boolean cameraAlerts() { return sp.getBoolean("cam_alerts", true); }
-    public void setCameraAlerts(boolean v) { sp.edit().putBoolean("cam_alerts", v).apply(); }
-    public boolean cameraFlockOnly() { return sp.getBoolean("cam_flock_only", false); }
-    public void setCameraFlockOnly(boolean v) { sp.edit().putBoolean("cam_flock_only", v).apply(); }
-    public float cameraRange() { return sp.getFloat("cam_range", 0.5f); }
-    public void setCameraRange(float v) { sp.edit().putFloat("cam_range", v).apply(); }
     public boolean openOnWake() { return sp.getBoolean("open_on_wake", true); }
     public void setOpenOnWake(boolean v) { sp.edit().putBoolean("open_on_wake", v).apply(); }
     /** Pinned apps in the Apps drawer, as package names separated by commas. */

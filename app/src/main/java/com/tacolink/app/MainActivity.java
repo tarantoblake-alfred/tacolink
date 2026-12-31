@@ -286,8 +286,6 @@ public class MainActivity extends Activity implements TacoApp.UiListener {
         List<String> p = new ArrayList<String>();
         if (Build.VERSION.SDK_INT >= 31) p.add(Manifest.permission.BLUETOOTH_CONNECT);
         if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
-        p.add(Manifest.permission.ACCESS_FINE_LOCATION);
-        p.add(Manifest.permission.ACCESS_COARSE_LOCATION);
         requestPermissions(p.toArray(new String[0]), 1);
     }
 

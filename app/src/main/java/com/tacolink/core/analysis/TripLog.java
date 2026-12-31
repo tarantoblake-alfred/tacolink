@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Drive log: one record per drive (engine start to engine off), with a short spoken summary at the end.
+ * Drive log: one record per drive (engine start to engine off).
  * A drive ends when the engine reads stopped for 3 seconds, or when data stops coming for 15 seconds.
  */
 public class TripLog {
@@ -109,23 +109,6 @@ public class TripLog {
     }
 
     public synchronized void noteHardStops(int n) { if (cur != null) cur.hardStops = n; }
-    public synchronized void noteOutside(double f) { if (cur != null) cur.outsideF = f; }
-
-    /** The sentence spoken at the end of a drive. dueService may be null. */
-    public static String summary(Trip t, String dueService) {
-        StringBuilder sb = new StringBuilder();
-        long mi = Math.round(t.miles), min = Math.round(t.minutes());
-        sb.append("That drive was ").append(t.miles < 9.5 ? String.format(Locale.US, "%.1f", t.miles) : String.valueOf(mi))
-          .append(mi == 1 ? " mile" : " miles").append(" in ").append(min).append(min == 1 ? " minute" : " minutes");
-        double mpg = t.mpg();
-        if (!Double.isNaN(mpg) && t.miles >= 2) sb.append(String.format(Locale.US, ", at %.1f miles per gallon", mpg));
-        sb.append(". ");
-        if (t.issues.isEmpty()) sb.append("No issues.");
-        else if (t.issues.size() == 1) sb.append("One thing came up: ").append(t.issues.get(0)).append(".");
-        else sb.append(t.issues.size()).append(" things came up. They're on the Health page.");
-        if (dueService != null) sb.append(" Also, ").append(dueService).append(" is due.");
-        return sb.toString();
-    }
 
     private static double max(double a, double b) {
         if (Double.isNaN(b)) return a;
