@@ -134,3 +134,6 @@ The 2009 Tacoma doesn't report fuel level through standard OBD, so TacoLink read
 - Settings → **Dash truck**: **Open Bed** or **Bed Cap On**. Remembered between drives.
 - The truck's lights come on by themselves with your headlights: TacoLink follows the head unit's illumination dimming (screen brightness drop or night mode). **Teach headlights** (lights off → on) learns your unit's exact levels; the live readout shows what TacoLink sees.
 - Only the rim and inner sidewall of each wheel turns, so the art is shown exactly as drawn.
+
+## Edit from your computer
+Settings → **Edit from your computer** shows an address like `http://192.168.1.23:8080` and a 4-digit PIN. With the head unit on your home Wi-Fi, open that address on any computer or phone on the same network to add, edit and delete mods, log service (searchable checklist) and water crossings. Changes save straight into TacoLink. Only reachable on the local network; five wrong PINs lock it for a minute; **New PIN** changes it.

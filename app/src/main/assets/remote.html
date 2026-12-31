@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TacoLink: edit from your computer</title>
+<style>
+  :root{--bg:#121515;--panel:#1A1E1E;--line:#2C3230;--ink:#EFE8DA;--muted:#9A9384;--acc:#94A65B;--warn:#D9A441;--bad:#D46A4C}
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:980px;margin:0 auto;padding:28px 22px 60px}
+  h1{font:italic 700 34px/1.1 Georgia,"Times New Roman",serif;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 22px}
+  .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:18px}
+  .tab{background:none;border:1px solid transparent;border-bottom:none;color:var(--muted);padding:10px 16px;border-radius:10px 10px 0 0;font:600 13px system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+  .tab.on{color:var(--acc);border-color:var(--line);background:var(--panel)}
+  .grid{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;align-items:start}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .card h2{font:italic 700 22px/1.2 Georgia,serif;margin:0 0 10px}
+  label.k{display:block;color:var(--muted);font:600 12px system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;margin:12px 0 4px}
+  input,textarea{width:100%;background:#0E1111;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px 11px;font:16px system-ui,sans-serif;color-scheme:dark}
+  textarea{min-height:64px;resize:vertical}
+  input:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:0;border-color:transparent}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  button.b{background:#232927;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 16px;font:600 14px system-ui,sans-serif;cursor:pointer}
+  button.p{background:#94A65B22;border-color:#94A65B88;color:#CFE0A0}
+  button.b:hover{border-color:var(--acc)}
+  .acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .item{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start}
+  .item .t{font-weight:650}.item .m{color:var(--muted);font-size:14px}
+  .item .x{margin-left:auto;display:flex;gap:6px;flex:none}
+  .item button{padding:6px 10px;font-size:13px}
+  .checks{max-height:330px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:6px 10px;background:#0E1111}
+  .checks label{display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer}
+  .checks input{width:auto}
+  .msg{min-height:20px;margin-top:8px;font-size:14px}.err{color:var(--bad)}.okm{color:var(--acc)}
+  .pinbox{max-width:360px;margin:60px auto;text-align:center}
+  .pinbox input{font:700 32px/1 system-ui;text-align:center;letter-spacing:.5em;padding:12px}
+  .due{color:var(--warn)}
+  .empty{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="pin" class="pinbox" hidden>
+    <h1>TacoLink</h1>
+    <p class="sub">Enter the PIN shown on the head unit under<br>Settings → Edit from your computer.</p>
+    <input id="pinIn" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN">
+    <div class="acts" style="justify-content:center"><button class="b p" id="pinGo">Open</button></div>
+    <div class="msg err" id="pinMsg"></div>
+  </div>
+
+  <div id="main" hidden>
+    <h1>TacoLink</h1>
+    <p class="sub" id="sub"></p>
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-tab="mods" role="tab">Mods</button>
+      <button class="tab" data-tab="service" role="tab">Service log</button>
+      <button class="tab" data-tab="water" role="tab">Water crossings</button>
+    </div>
+
+    <section data-pane="mods" class="grid">
+      <div class="card">
+        <h2 id="modTitle">Add a mod</h2>
+        <label class="k" for="mWhat">What did you install or change?</label>
+        <textarea id="mWhat" placeholder="e.g. Installed JBA upper control arms"></textarea>
+        <div class="row">
+          <div><label class="k" for="mDate">Date</label><input type="date" id="mDate"></div>
+          <div><label class="k" for="mOdo">Miles</label><input id="mOdo" inputmode="numeric"></div>
+        </div>
+        <label class="k" for="mNotes">Notes (optional)</label>
+        <input id="mNotes" placeholder="Brand, part number, shop...">
+        <label class="k" for="mCost">Cost $ (optional)</label>
+        <input id="mCost" inputmode="decimal">
+        <div class="acts"><button class="b p" id="mSave">Save mod</button><button class="b" id="mCancel" hidden>Cancel edit</button></div>
+        <div class="msg" id="mMsg"></div>
+      </div>
+      <div class="list" id="modList"></div>
+    </section>
+
+    <section data-pane="service" class="grid" hidden>
+      <div class="card">
+        <h2>Log service</h2>
+        <div class="row">
+          <div><label class="k" for="sDate">Date</label><input type="date" id="sDate"></div>
+          <div><label class="k" for="sOdo">Miles</label><input id="sOdo" inputmode="numeric"></div>
+        </div>
+        <label class="k" for="sFilter">What was done</label>
+        <input id="sFilter" placeholder="Type to filter the list...">
+        <div class="checks" id="sChecks" style="margin-top:6px"></div>
+        <label class="k" for="sNotes">Notes (optional)</label>
+        <input id="sNotes" placeholder="Brand, part number, shop...">
+        <label class="k" for="sCost">Cost $ (optional)</label>
+        <input id="sCost" inputmode="decimal">
+        <div class="acts"><button class="b p" id="sSave">Save service</button></div>
+        <div class="msg" id="sMsg"></div>
+      </div>
+      <div class="list" id="svcList"></div>
+    </section>
+
+    <section data-pane="water" class="grid" hidden>
+      <div class="card">
+        <h2>Log a water crossing</h2>
+        <div class="row">
+          <div><label class="k" for="wDate">Date</label><input type="date" id="wDate"></div>
+          <div><label class="k" for="wOdo">Miles</label><input id="wOdo" inputmode="numeric"></div>
+        </div>
+        <label class="k" for="wNotes">Notes (optional)</label>
+        <input id="wNotes" placeholder="Where, how deep...">
+        <div class="acts"><button class="b p" id="wSave">Save crossing</button></div>
+        <div class="msg" id="wMsg"></div>
+      </div>
+      <div class="list" id="waterList"></div>
+    </section>
+  </div>
+</div>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  let PIN='', S=null, editId=0;
+  try{PIN=sessionStorage.getItem('tl_pin')||''}catch(e){}
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const iso=d=>new Date(d*86400000).toISOString().slice(0,10);
+  const fromIso=v=>{if(!v)return null;const [y,m,d]=v.split('-').map(Number);return Math.floor(Date.UTC(y,m-1,d)/86400000)};
+  const fmt=d=>new Date(d*86400000).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  const num=v=>{const n=parseFloat(String(v).replace(/[^0-9.]/g,''));return isNaN(n)?null:n};
+  const say=(el,t,bad)=>{el.textContent=t;el.className='msg '+(bad?'err':'okm');if(!bad)setTimeout(()=>{if(el.textContent===t)el.textContent=''},4000)};
+
+  async function call(path,body){
+    const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Pin':PIN,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const j=await r.json().catch(()=>({error:'The head unit did not answer properly.'}));
+    if(r.status===403){showPin(j.error);throw new Error(j.error)}
+    if(j.error)throw new Error(j.error);
+    return j;
+  }
+  function showPin(m){$('main').hidden=true;$('pin').hidden=false;$('pinMsg').textContent=m||'';$('pinIn').value='';$('pinIn').focus()}
+  async function load(first){
+    try{S=await call('/api/state')}catch(e){if(!$('pin').hidden)return;$('sub').textContent='Can\'t reach the head unit: '+e.message;return}
+    $('pin').hidden=true;$('main').hidden=false;
+    const due=S.due.length?` · <span class="due">${S.due.length} service item${S.due.length>1?'s':''} due or coming up</span>`:'';
+    $('sub').innerHTML=`${S.odometer.toLocaleString()} mi on the truck${due}. Changes save straight to the head unit.`;
+    if(first){for(const p of ['m','s','w']){$(p+'Date').value=iso(S.today);$(p+'Date').max=iso(S.today);$(p+'Odo').value=S.odometer}
+      $('sChecks').innerHTML=S.items.map(i=>`<label data-n="${esc(i.name.toLowerCase())}"><input type="checkbox" value="${esc(i.id)}"> ${esc(i.name)}</label>`).join('')}
+    render();
+  }
+  function rows(kind){return S.records.filter(r=>r.kind===kind).sort((a,b)=>b.day-a.day||b.id-a.id)}
+  function render(){
+    const line=r=>`${fmt(r.day)} · ${r.odo.toLocaleString()} mi${r.cost>0?' · $'+r.cost.toFixed(2):''}`;
+    const mods=rows('mod');
+    $('modList').innerHTML=mods.length?mods.map(r=>`<div class="item"><div><div class="t">${esc(r.text)}</div><div class="m">${line(r)}</div>${r.notes?`<div class="m">${esc(r.notes)}</div>`:''}</div><div class="x"><button class="b" data-edit="${r.id}">Edit</button><button class="b" data-del="${r.id}">Delete</button></div></div>`).join(''):'<p class="empty">No mods logged yet.</p>';
+    const svc=rows('service');
+    $('svcList').innerHTML=svc.length?svc.map(r=>`<div class="item"><div><div class="t">${esc(r.text)}</div><div class="m">${line(r)}</div>${r.notes?`<div class="m">${esc(r.notes)}</div>`:''}</div><div class="x"><button class="b" data-del="${r.id}">Delete</button></div></div>`).join(''):'<p class="empty">No service logged yet.</p>';
+    const w=rows('water');
+    $('waterList').innerHTML=w.length?w.map(r=>`<div class="item"><div><div class="t">Water crossing</div><div class="m">${line(r)}</div>${r.notes?`<div class="m">${esc(r.notes)}</div>`:''}</div><div class="x"><button class="b" data-del="${r.id}">Delete</button></div></div>`).join(''):'<p class="empty">No water crossings logged yet.</p>';
+  }
+  function resetMod(){editId=0;$('modTitle').textContent='Add a mod';$('mCancel').hidden=true;$('mWhat').value='';$('mNotes').value='';$('mCost').value='';$('mDate').value=iso(S.today);$('mOdo').value=S.odometer}
+
+  $('pinGo').onclick=()=>{PIN=$('pinIn').value.trim();try{sessionStorage.setItem('tl_pin',PIN)}catch(e){}load(true)};
+  $('pinIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('pinGo').click()});
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+    document.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==t.dataset.tab)});
+  $('sFilter').oninput=e=>{const q=e.target.value.toLowerCase();$('sChecks').querySelectorAll('label').forEach(l=>l.hidden=q&&!l.dataset.n.includes(q))};
+
+  $('mSave').onclick=async()=>{const text=$('mWhat').value.trim();if(!text)return say($('mMsg'),'Type what you installed.',1);
+    try{await call('/api/save',{kind:'mod',id:editId,text,day:fromIso($('mDate').value),odo:num($('mOdo').value),notes:$('mNotes').value,cost:num($('mCost').value)||0});
+      say($('mMsg'),editId?'Mod updated.':'Mod saved.');await load();resetMod()}catch(e){say($('mMsg'),e.message,1)}};
+  $('mCancel').onclick=()=>{resetMod();$('mMsg').textContent=''};
+  $('sSave').onclick=async()=>{const items=[...$('sChecks').querySelectorAll('input:checked')].map(c=>c.value);if(!items.length)return say($('sMsg'),'Tick at least one item that was done.',1);
+    try{await call('/api/save',{kind:'service',items,day:fromIso($('sDate').value),odo:num($('sOdo').value),notes:$('sNotes').value,cost:num($('sCost').value)||0});
+      $('sChecks').querySelectorAll('input:checked').forEach(c=>c.checked=false);$('sNotes').value='';$('sCost').value='';say($('sMsg'),'Service saved.');load()}catch(e){say($('sMsg'),e.message,1)}};
+  $('wSave').onclick=async()=>{try{await call('/api/save',{kind:'water',day:fromIso($('wDate').value),odo:num($('wOdo').value),notes:$('wNotes').value});
+      $('wNotes').value='';say($('wMsg'),'Water crossing saved.');load()}catch(e){say($('wMsg'),e.message,1)}};
+
+  document.addEventListener('click',async e=>{
+    const ed=e.target.closest('[data-edit]'),dl=e.target.closest('[data-del]');
+    if(ed){const r=S.records.find(x=>x.id==ed.dataset.edit);if(!r)return;editId=r.id;$('modTitle').textContent='Edit mod';$('mCancel').hidden=false;
+      $('mWhat').value=r.text;$('mDate').value=iso(r.day);$('mOdo').value=r.odo;$('mNotes').value=r.notes;$('mCost').value=r.cost>0?r.cost.toFixed(2):'';$('mWhat').focus()}
+    if(dl){const r=S.records.find(x=>x.id==dl.dataset.del);if(!r||!confirm('Delete "'+(r.kind==='water'?'Water crossing':r.text)+'" from '+fmt(r.day)+'?'))return;
+      try{await call('/api/delete',{id:r.id});if(editId===r.id)resetMod();load()}catch(err){alert(err.message)}}
+  });
+  setInterval(()=>{if(!$('main').hidden)load()},20000);
+  if(PIN)load(true);else showPin();
+})();
+</script>
+</body>
+</html>

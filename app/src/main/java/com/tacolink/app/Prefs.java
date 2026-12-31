@@ -37,6 +37,11 @@ public final class Prefs {
     /** Dash truck picture: "open" (open bed) or "cap" (bed cap on). Remembered between drives. */
     public String truckLook() { return sp.getString("truck_look", "open"); }
     public void setTruckLook(String v) { sp.edit().putString("truck_look", v).apply(); }
+    /** "Edit from your computer" web page on the home Wi-Fi. */
+    public boolean remoteEdit() { return sp.getBoolean("remote_edit", true); }
+    public void setRemoteEdit(boolean v) { sp.edit().putBoolean("remote_edit", v).apply(); }
+    public String remotePin() { return sp.getString("remote_pin", ""); }
+    public void setRemotePin(String v) { sp.edit().putString("remote_pin", v).apply(); }
     public boolean openOnWake() { return sp.getBoolean("open_on_wake", true); }
     public void setOpenOnWake(boolean v) { sp.edit().putBoolean("open_on_wake", v).apply(); }
     /** Pinned apps in the Apps drawer, as package names separated by commas. */

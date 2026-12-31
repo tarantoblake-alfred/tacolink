@@ -26,6 +26,8 @@ public class TacoApp extends Application implements TruckEngine.Listener {
     /** Watches the head unit's dimming to tell when the headlights are on. */
 
     public HeadlightWatch headlights;
+    /** "Edit from your computer" web page. */
+    public RemoteEdit remote;
     public SqlStore db;
     public TruckProfile profile;
     public Speaker speaker;
@@ -41,6 +43,8 @@ public class TacoApp extends Application implements TruckEngine.Listener {
         Ui.init(this);
         prefs = new Prefs(this);
         headlights = new HeadlightWatch(this);
+        remote = new RemoteEdit(this);
+        if (prefs.remoteEdit()) remote.start();
         db = new SqlStore(this);
         profile = new TruckProfile();
         prefs.loadInto(profile);

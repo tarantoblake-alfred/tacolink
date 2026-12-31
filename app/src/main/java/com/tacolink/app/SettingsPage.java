@@ -160,6 +160,26 @@ public class SettingsPage extends Page {
         alerts.addView(vrow);
         alerts.addView(Ui.text(ctx(), "Each new issue is spoken once when it appears, then just listed on screen.", 13, Ui.MUTED, false));
 
+        // ---- Edit from your computer ----
+        LinearLayout rem = section(right, "Edit from your computer");
+        final Switch remOn = sw("Let my computer edit mods and service over Wi-Fi", app.prefs.remoteEdit());
+        remOn.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                app.prefs.setRemoteEdit(on);
+                if (on) app.remote.start(); else app.remote.stop();
+                updateRemote();
+            }
+        });
+        rem.addView(remOn);
+        remInfo = Ui.text(ctx(), "", 15, Ui.TEXT, false);
+        rem.addView(remInfo);
+        LinearLayout remRow = Ui.hbox(ctx());
+        remRow.addView(Ui.button(ctx(), "New PIN", new View.OnClickListener() {
+            public void onClick(View v) { app.remote.newPin(); updateRemote(); }
+        }));
+        rem.addView(remRow);
+        rem.addView(Ui.text(ctx(), "Works when the head unit is on your home Wi-Fi (truck on, parked in range). Only devices on that network can reach it, and they need the PIN.", 13, Ui.MUTED, false));
+
         // ---- Truck look ----
         LinearLayout lookSec = section(right, "Dash truck");
         final RadioGroup lg = new RadioGroup(ctx());
@@ -359,13 +379,14 @@ public class SettingsPage extends Page {
         long t = android.os.SystemClock.elapsedRealtime();
         if (t - homeChecked > 3000) { homeChecked = t; updateHomeStatus(); }
         if (hlReadout != null) hlReadout.setText(app.headlights.readout(act));
+        updateRemote();
         TruckEngine e = engine();
         connInfo.setText(e.isConnected()
                 ? "Adapter: " + e.adapterName + "\nProtocol: " + e.protocol + (e.atfAvailable ? "\nToyota transmission data: working" : "\nToyota transmission data: not seen yet")
                 : e.status());
     }
 
-    private TextView homeStatus, hlReadout;
+    private TextView homeStatus, hlReadout, remInfo;
 
     @Override
     public void onShown() { updateHomeStatus(); }
@@ -426,5 +447,22 @@ public class SettingsPage extends Page {
                     }
                 })
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    private void updateRemote() {
+        if (remInfo == null) return;
+        if (!app.prefs.remoteEdit()) { remInfo.setText("Off."); remInfo.setTextColor(Ui.MUTED); return; }
+        String ip = RemoteEdit.localAddress();
+        if (!app.remote.running()) app.remote.start();
+        if (ip == null) {
+            remInfo.setText("The head unit isn't on Wi-Fi right now. Connect it to your home Wi-Fi in Android's Settings.");
+            remInfo.setTextColor(Ui.WATCH);
+        } else if (!app.remote.running()) {
+            remInfo.setText("Couldn't start the page (port " + RemoteEdit.PORT + " is busy). Restart TacoLink.");
+            remInfo.setTextColor(Ui.WATCH);
+        } else {
+            remInfo.setText("On your computer, open:  http://" + ip + ":" + RemoteEdit.PORT + "\nPIN:  " + app.remote.pin());
+            remInfo.setTextColor(Ui.TEXT);
+        }
     }
 }
