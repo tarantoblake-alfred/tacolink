@@ -101,16 +101,19 @@ final class HeadlightScan {
         File bl = new File("/sys/class/backlight");
         File[] a = bl.listFiles();
         if (a != null) Collections.addAll(dirs, a);
-        File leds = new File("/sys/class/leds");
+        File leds = new File("/sys/class/leds");   // every LED: button backlights often show up here
         File[] b = leds.listFiles();
-        if (b != null) for (File f : b) {
-            String n = f.getName().toLowerCase();
-            if (n.contains("backlight") || n.contains("lcd") || n.contains("ill") || n.contains("light")) dirs.add(f);
-        }
+        if (b != null) Collections.addAll(dirs, b);
         for (File d : dirs) for (String name : new String[]{"brightness", "actual_brightness", "bl_power"}) {
             File f = new File(d, name);
             String v = readFile(f);
             if (v != null) m.put("file:" + f.getPath(), v);
+        }
+        File[] gpios = new File("/sys/class/gpio").listFiles();   // pins the system has opened up, if readable
+        if (gpios != null) for (File g : gpios) {
+            if (!g.getName().startsWith("gpio") || g.getName().startsWith("gpiochip")) continue;
+            String v = readFile(new File(g, "value"));
+            if (v != null) m.put("file:" + g.getPath() + "/value", v);
         }
     }
 

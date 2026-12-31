@@ -29,6 +29,7 @@ public class SimulatedTruck implements Transport {
         public double engineOffAt = -1;           // seconds after start when the engine is switched off (-1 = never)
         public boolean bearingFrontLeft = false;  // front-left wheel speed signal unsteady with dropouts
         public boolean brakeFluidLow = false;     // reservoir switch goes low after 5 minutes
+        public volatile boolean headlights = false; // the light switch (the engine computer sees it as an electrical load)
     }
 
     private final TruckEngine.Clock clock;
@@ -338,6 +339,12 @@ public class SimulatedTruck implements Transport {
         if (hdr == 0x7E0 && id == 0xD9) {
             int pan = (int) ((atf() + 40) * 256), conv = (int) ((atf() + 6 + 40) * 256);
             return frames(ecu, new int[]{0x61, 0xD9, 0x00, 0x12, 0x34, 0x56, pan >> 8, pan & 0xFF, conv >> 8, conv & 0xFF, 0x00, 0x00});
+        }
+        if (hdr == 0x7E0 && id == 0xC1) {
+            // Status block: a changing analog value, a fixed bit (A/C off), and bit 2 = electrical load (lights).
+            int volts = (int) Math.round((14.1 + Math.sin(t() / 3.0) * 0.08) * 10);
+            int status = 0x41 | (faults.headlights ? 0x04 : 0x00);
+            return frames(ecu, new int[]{0x61, 0xC1, (int) (rpm() / 64) & 0xFF, volts, status, 0x10});
         }
         if (hdr == 0x7C0 && id == 0x29) {
             // Gauge cluster fuel level in liters, with a little slosh.

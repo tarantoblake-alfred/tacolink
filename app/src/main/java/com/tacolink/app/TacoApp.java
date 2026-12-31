@@ -78,6 +78,7 @@ public class TacoApp extends Application implements TruckEngine.Listener {
         e.towMode = prefs.towMode();
         e.voiceAlerts = prefs.voiceAlerts();
         e.setListener(this);
+        if (headlights != null) e.lightSignal = headlights.truckSignal();
         engine = e;
         return e;
     }

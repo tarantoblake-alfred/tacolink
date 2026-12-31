@@ -206,7 +206,7 @@ public class SettingsPage extends Page {
             public void onCheckedChanged(RadioGroup g, int id) { app.prefs.setTruckLook(looks[id - 3000]); }
         });
         lookSec.addView(lg);
-        lookSec.addView(Ui.text(ctx(), "The truck's lights turn on by themselves when your headlights do. Tap Teach headlights once (parked) so TacoLink can find how this head unit reports them.", 13, Ui.MUTED, false));
+        lookSec.addView(Ui.text(ctx(), "The truck's lights turn on by themselves when your headlights do. Tap Teach headlights once (parked, TacoLink connected) so TacoLink can find where your truck reports them.", 13, Ui.MUTED, false));
         hlReadout = Ui.text(ctx(), "", 14, Ui.MUTED, false);
         lookSec.addView(hlReadout);
         LinearLayout hlRow = Ui.hbox(ctx());
@@ -439,76 +439,182 @@ public class SettingsPage extends Page {
 
     // ---------------- Teach headlights ----------------
 
-    /**
-     * Three steps: lights off, on, off again. Each step reads every value the head unit lets apps see (Android's
-     * brightness and night mode, its settings, system values and backlight), then keeps the one that follows the lights.
-     */
-    private void teachHeadlights() {
+    /** Everything collected during one Teach headlights run. */
+    private static final class Teach {
         final List<java.util.Map<String, String>> snaps = new ArrayList<java.util.Map<String, String>>();
-        final HeadlightScan.Watcher watch = new HeadlightScan.Watcher(act);
         final List<java.util.Set<String>> notes = new ArrayList<java.util.Set<String>>();
-        watch.start();
-        teachStep(1, "Park with the headlights OFF (switch fully off, not Auto). Tap Next and keep them off for a few seconds.", snaps, watch, notes);
+        HeadlightScan.Watcher watch;
+        // the truck's own data (over OBD)
+        List<int[]> targets = new ArrayList<int[]>();
+        final List<java.util.Map<Integer, byte[]>> truckOff = new ArrayList<java.util.Map<Integer, byte[]>>();
+        final List<java.util.Map<Integer, byte[]>> truckOn = new ArrayList<java.util.Map<Integer, byte[]>>();
+        boolean truckSeen = true;
+        volatile boolean cancelled;
     }
 
-    private void teachStep(final int step, String msg, final List<java.util.Map<String, String>> snaps,
-                           final HeadlightScan.Watcher watch, final List<java.util.Set<String>> notes) {
-        Ui.dialog(act).setTitle("Teach headlights (" + step + " of 3)").setMessage(msg).setCancelable(false)
+    /**
+     * Four steps: lights off, on, off, on again. Each step reads the truck's own computers (over the OBD adapter) and
+     * everything the head unit lets apps see, then keeps whichever value follows the lights. The truck comes first.
+     */
+    private void teachHeadlights() {
+        Teach t = new Teach();
+        t.watch = new HeadlightScan.Watcher(act);
+        t.watch.start();
+        teachStep(1, "Park with the engine running (or the key on) and TacoLink connected.\n\n"
+                + "Turn the headlight switch fully OFF (not Auto), then tap Next. The first time, TacoLink spends a minute or two "
+                + "learning what data your truck reports; keep the lights off until it asks.", t);
+    }
+
+    private void teachStep(final int step, String msg, final Teach t) {
+        Ui.dialog(act).setTitle("Teach headlights (" + step + " of 4)").setMessage(msg).setCancelable(false)
                 .setPositiveButton("Next", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { teachRead(step, snaps, watch, notes); }
+                    public void onClick(DialogInterface d, int w) { teachRead(step, t); }
                 })
                 .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { watch.stop(); }
+                    public void onClick(DialogInterface d, int w) { t.watch.stop(); }
                 }).show();
     }
 
-    private void teachRead(final int step, final List<java.util.Map<String, String>> snaps,
-                           final HeadlightScan.Watcher watch, final List<java.util.Set<String>> notes) {
+    private void teachRead(final int step, final Teach t) {
         final ProgressDialog pd = new ProgressDialog(act);
-        pd.setMessage(step == 1 ? "Reading with the lights off..." : step == 2 ? "Reading with the lights on..." : "Reading with the lights off again...");
+        pd.setMessage(step % 2 == 1 ? "Reading with the lights off..." : "Reading with the lights on...");
         pd.setCancelable(false);
+        pd.setButton(DialogInterface.BUTTON_NEGATIVE, "Cancel", new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) { t.cancelled = true; }
+        });
         pd.show();
         new Thread(new Runnable() {
             public void run() {
                 try {
                     if (step == 1) {
-                        watch.changed.clear();
-                        snaps.add(HeadlightScan.snapshot(act));          // 0: off
-                        Thread.sleep(4000);
-                        snaps.add(HeadlightScan.snapshot(act));          // 1: still off (shows what changes by itself)
-                        synchronized (watch.changed) { notes.add(new java.util.LinkedHashSet<String>(watch.changed)); }
+                        t.watch.changed.clear();
+                        t.snaps.add(HeadlightScan.snapshot(act));          // 0: off
+                        if (truck(t, pd, true)) t.truckOff.add(truckRead(t, pd));
+                        Thread.sleep(2000);
+                        t.snaps.add(HeadlightScan.snapshot(act));          // 1: still off (shows what changes by itself)
+                        if (t.truckSeen) t.truckOff.add(truckRead(t, pd));
+                        synchronized (t.watch.changed) { t.notes.add(new java.util.LinkedHashSet<String>(t.watch.changed)); }
                     } else {
-                        Thread.sleep(2500);                               // let the screen finish fading
-                        snaps.add(HeadlightScan.snapshot(act));          // 2: on / 3: off again
+                        Thread.sleep(2000);                                 // let things settle
+                        t.snaps.add(HeadlightScan.snapshot(act));          // 2: on / 3: off again / 4: on again
+                        List<java.util.Map<Integer, byte[]>> into = step % 2 == 0 ? t.truckOn : t.truckOff;
+                        if (t.truckSeen && truck(t, pd, false)) {
+                            into.add(truckRead(t, pd));
+                            Thread.sleep(1000);
+                            into.add(truckRead(t, pd));
+                        }
+                        synchronized (t.watch.changed) { t.notes.add(new java.util.LinkedHashSet<String>(t.watch.changed)); }
                     }
-                    if (step >= 2) synchronized (watch.changed) { notes.add(new java.util.LinkedHashSet<String>(watch.changed)); }
-                    watch.changed.clear();
+                    t.watch.changed.clear();
                 } catch (InterruptedException e) { }
                 act.runOnUiThread(new Runnable() {
                     public void run() {
                         pd.dismiss();
-                        if (step == 1) teachStep(2, "Now turn the headlights ON. When the screen has dimmed, tap Next.", snaps, watch, notes);
-                        else if (step == 2) teachStep(3, "Now turn the headlights OFF again. When the screen is bright again, tap Next.", snaps, watch, notes);
-                        else { watch.stop(); teachFinish(snaps, notes); }
+                        if (t.cancelled) { t.watch.stop(); return; }
+                        if (step == 1) teachStep(2, "Now turn the headlights ON (the head unit's buttons light up), then tap Next.", t);
+                        else if (step == 2) teachStep(3, "Now turn the headlights OFF again, then tap Next.", t);
+                        else if (step == 3) teachStep(4, "Last one: turn the headlights ON again, then tap Next. (This rules out anything that only changed by chance.)", t);
+                        else { t.watch.stop(); teachFinish(t); }
                     }
                 });
             }
         }).start();
     }
 
-    private void teachFinish(List<java.util.Map<String, String>> snaps, List<java.util.Set<String>> notes) {
-        List<com.tacolink.core.analysis.HeadlightLearner.Candidate> found = com.tacolink.core.analysis.HeadlightLearner.compare(snaps.get(0), snaps.get(1), snaps.get(2), snaps.get(3));
+    /** Whether the truck is connected; on the first step, also finds which data the truck answers (once, then remembered). */
+    private boolean truck(final Teach t, final ProgressDialog pd, boolean first) {
+        final TruckEngine e = engine();
+        if (app.isDemo() || e == null || !e.isConnected()) { t.truckSeen = false; return false; }
+        if (!first) return true;
+        t.targets = app.headlights.obdTargets();
+        if (!t.targets.isEmpty()) return true;
+        @SuppressWarnings("unchecked")
+        List<int[]> found = (List<int[]>) onTruck(e, new TruckWork() {
+            public Object run(com.tacolink.core.obd.ObdClient obd) throws java.io.IOException {
+                return com.tacolink.core.analysis.TruckLightLearner.discover(obd, progress(t, pd, "Learning what your truck reports (one time only)"));
+            }
+        }, 6 * 60000L);
+        if (found == null || found.isEmpty()) { t.truckSeen = false; return false; }
+        if (!t.cancelled) app.headlights.saveObdTargets(found);
+        t.targets = found;
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Map<Integer, byte[]> truckRead(final Teach t, final ProgressDialog pd) {
+        Object r = onTruck(engine(), new TruckWork() {
+            public Object run(com.tacolink.core.obd.ObdClient obd) throws java.io.IOException {
+                return com.tacolink.core.analysis.TruckLightLearner.read(obd, t.targets, progress(t, pd, "Reading the truck"));
+            }
+        }, 90000L);
+        if (r == null) { t.truckSeen = false; return new java.util.HashMap<Integer, byte[]>(); }
+        return (java.util.Map<Integer, byte[]>) r;
+    }
+
+    private com.tacolink.core.analysis.TruckLightLearner.Progress progress(final Teach t, final ProgressDialog pd, final String what) {
+        return new com.tacolink.core.analysis.TruckLightLearner.Progress() {
+            long shown;
+            public boolean onProgress(final int done, final int total) {
+                long now = System.currentTimeMillis();
+                if (now - shown > 400) {
+                    shown = now;
+                    act.runOnUiThread(new Runnable() {
+                        public void run() { pd.setMessage(what + "... " + (total > 0 ? Math.min(99, done * 100 / total) : 0) + "%"); }
+                    });
+                }
+                return !t.cancelled;
+            }
+        };
+    }
+
+    private interface TruckWork { Object run(com.tacolink.core.obd.ObdClient obd) throws java.io.IOException; }
+
+    /** Runs work on the adapter's thread (between its normal readings) and waits for the answer; null if it failed. */
+    private static Object onTruck(TruckEngine e, final TruckWork w, long timeoutMs) {
+        final Object[] out = new Object[1];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        boolean queued = e != null && e.runJob(new TruckEngine.ObdJob() {
+            public void run(com.tacolink.core.obd.ObdClient obd) {
+                try { out[0] = w.run(obd); } catch (Exception ex) { out[0] = null; } finally { done.countDown(); }
+            }
+        });
+        if (!queued) return null;
+        try { if (!done.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) return null; } catch (InterruptedException ex) { return null; }
+        return out[0];
+    }
+
+    private void teachFinish(Teach t) {
+        // 1. The truck's own signal
+        List<com.tacolink.core.analysis.TruckLightLearner.Signal> truckFound = new ArrayList<com.tacolink.core.analysis.TruckLightLearner.Signal>();
+        String truckReport;
+        if (t.truckSeen && t.truckOff.size() >= 4 && t.truckOn.size() >= 4) {
+            truckFound = com.tacolink.core.analysis.TruckLightLearner.compare(t.truckOff, t.truckOn);
+            java.util.Set<Integer> mods = new java.util.LinkedHashSet<Integer>();
+            for (int[] x : t.targets) mods.add(x[0]);
+            StringBuilder names = new StringBuilder();
+            for (Integer m : mods) { if (names.length() > 0) names.append(", "); names.append(com.tacolink.core.analysis.TruckLightLearner.module(m)); }
+            truckReport = "Truck: read " + t.targets.size() + " blocks of data (" + names + "). "
+                    + (truckFound.isEmpty() ? "None followed the lights." : truckFound.size() + " value(s) followed the lights.");
+        } else {
+            truckReport = "Truck: not checked (TacoLink wasn't connected to the truck).";
+        }
+        // 2. The head unit
+        List<com.tacolink.core.analysis.HeadlightLearner.Candidate> found = com.tacolink.core.analysis.HeadlightLearner.compare(t.snaps.get(0), t.snaps.get(1), t.snaps.get(2), t.snaps.get(3), t.snaps.get(4));
         // settings that announced a change when the lights went on and when they went off, but never by themselves
         java.util.Set<String> notifyOnly = new java.util.LinkedHashSet<String>();
-        if (notes.size() >= 3) for (String k : notes.get(1)) if (notes.get(2).contains(k) && !notes.get(0).contains(k)) notifyOnly.add(k);
-        String report = com.tacolink.core.analysis.HeadlightLearner.summary(snaps.get(2), found, notifyOnly);
-        String msg = app.headlights.learn(found, notifyOnly, report);
+        if (t.notes.size() >= 4) for (String k : t.notes.get(1)) if (t.notes.get(2).contains(k) && t.notes.get(3).contains(k) && !t.notes.get(0).contains(k)) notifyOnly.add(k);
+        String report = truckReport + "\nHead unit: " + com.tacolink.core.analysis.HeadlightLearner.summary(t.snaps.get(2), found, notifyOnly);
+
+        String msg = !truckFound.isEmpty() ? app.headlights.learnTruck(truckFound.get(0), report) : app.headlights.learn(found, notifyOnly, report);
         if (msg != null) {
-            Ui.dialog(act).setTitle("Headlights").setMessage(msg + "\n\n" + report).setPositiveButton("OK", null).show();
+            Ui.dialog(act).setTitle("Headlights").setMessage(msg + "\n\nYou can switch the lights off now. To check it, watch the Headlights line here in Settings (or the truck on the Dash) as you switch them on and off.\n\n" + report)
+                    .setPositiveButton("OK", null).show();
         } else {
             Ui.dialog(act).setTitle("Headlights")
-                    .setMessage("This head unit doesn't share its headlight signal with apps: the dimming happens inside the head unit "
-                            + "where TacoLink can't see it.\n\nTacoLink can turn the truck's lights on from sunset to sunrise instead.\n\n" + report)
+                    .setMessage((t.truckSeen ? "Neither the truck nor the head unit reports the lights in a way TacoLink can read."
+                                    : "The head unit doesn't share its lights signal with apps, and TacoLink wasn't connected to the truck, "
+                                    + "so it couldn't check the truck. Try again with the truck on and TacoLink connected.")
+                            + "\n\nTacoLink can turn the truck's lights on from sunset to sunrise instead.\n\n" + report)
                     .setPositiveButton("Use sunset to sunrise", new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface d, int w) { app.headlights.useSun(); refresh(); }
                     })

@@ -72,6 +72,16 @@ public final class HeadlightLearner {
      * Values that changed when the lights went on (off1 → on) and came back when they went off again (on → off2),
      * leaving out anything that also changed while nothing was touched (noise1 vs off1).
      */
+    /** As below, then keeps only values that showed "on" again when the lights went back on. */
+    public static List<Candidate> compare(Map<String, String> noise, Map<String, String> off1, Map<String, String> on, Map<String, String> off2, Map<String, String> on2) {
+        List<Candidate> out = new ArrayList<Candidate>();
+        for (Candidate c : compare(noise, off1, on, off2)) {
+            String v = on2.get(c.key);
+            if (v != null && (v.equals(c.on) || closer(v, c.on, c.off))) out.add(c);
+        }
+        return out;
+    }
+
     public static List<Candidate> compare(Map<String, String> noise, Map<String, String> off1, Map<String, String> on, Map<String, String> off2) {
         List<Candidate> out = new ArrayList<Candidate>();
         for (Map.Entry<String, String> e : on.entrySet()) {

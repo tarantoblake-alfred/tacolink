@@ -105,6 +105,13 @@ public class TruckEngine {
     // Requests from the UI
     private volatile boolean wantCodeScan = false, wantMode06 = false, wantClear = false;
     private volatile CaptureRequest wantCapture;
+    private volatile ObdJob wantJob;
+
+    /** Where the truck reports its lights (learned by Teach headlights), or null. */
+    public volatile com.tacolink.core.analysis.TruckLightLearner.Signal lightSignal;
+    /** The truck's lights as last read: true, false, or null when unknown. */
+    public volatile Boolean truckLights;
+    private long lastLightPoll;
 
     // Odometer
     private double odometer;
@@ -269,6 +276,16 @@ public class TruckEngine {
     public interface CaptureCallback { void onDone(String text); boolean onProgress(int done, int total); }
     private static final class CaptureRequest { CaptureCallback cb; }
 
+    /** Work that needs the adapter for a while (runs between polls on the adapter's thread). */
+    public interface ObdJob { void run(ObdClient obd); }
+
+    /** Queues a job; false when the truck isn't connected. */
+    public boolean runJob(ObdJob job) {
+        if (!connected) return false;
+        wantJob = job;
+        return true;
+    }
+
     /** Capture raw Toyota enhanced data (mode 21) from the engine, transmission and ABS modules. */
     public void requestEnhancedCapture(CaptureCallback cb) {
         CaptureRequest r = new CaptureRequest();
@@ -302,6 +319,7 @@ public class TruckEngine {
             } finally {
                 if (t != null) t.close();
                 connected = false;
+                truckLights = null;
                 saveState();
             }
             try { clock.sleep(3000); } catch (InterruptedException e) { break; }
@@ -414,6 +432,15 @@ public class TruckEngine {
                 String text = ToyotaPids.capture(obd, new int[]{ObdClient.ENGINE, ObdClient.TRANSMISSION, ObdClient.ABS},
                         new ToyotaPids.ProgressListener() { public boolean onProgress(int d, int tot) { return cb.onProgress(d, tot) && running; } });
                 cb.onDone(text);
+            }
+
+            ObdJob job = wantJob;
+            if (job != null) { wantJob = null; job.run(obd); }
+            com.tacolink.core.analysis.TruckLightLearner.Signal ls = lightSignal;
+            if (ls != null && now - lastLightPoll >= 1500) {
+                lastLightPoll = now;
+                Boolean v = ls.evaluate(com.tacolink.core.analysis.TruckLightLearner.positive(obd.request(ls.header, ls.request(), 400), ls.lid));
+                if (v != null) truckLights = v;
             }
 
             if (now - lastLogMs >= 1000) { store.logSample(now, live.snapshot()); lastLogMs = now; }

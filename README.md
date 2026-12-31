@@ -132,7 +132,7 @@ The 2009 Tacoma doesn't report fuel level through standard OBD, so TacoLink read
 
 ## Dash truck look and headlights
 - Settings → **Dash truck**: **Open Bed** or **Bed Cap On**. Remembered between drives.
-- The truck's lights come on by themselves with your headlights. Head units report their illumination (ILL) dimming in different ways, so **Teach headlights** (parked: lights off → on → off) reads everything the unit lets apps see (brightness and night mode, its settings, system values, the backlight driver) and keeps whichever value follows the lights. If the unit keeps its dimming hidden, it offers **sunset to sunrise** (New Jersey) instead. The live readout shows what TacoLink is following.
+- The truck's lights come on by themselves with your headlights. **Teach headlights** (parked, TacoLink connected: lights off → on → off → on) reads the truck's own computers over the OBD adapter and finds the bit that follows the light switch, then keeps polling it. The first run spends a minute or two learning which data blocks the truck answers (remembered after that). It also checks everything the head unit lets apps see, for units that report their illumination wire. If neither works it offers **sunset to sunrise** (New Jersey). The Headlights line in Settings shows what TacoLink is following, live.
 - Only the rim and inner sidewall of each wheel turns, so the art is shown exactly as drawn.
 
 ## Edit from your computer

@@ -327,6 +327,10 @@ public class CoreSelfTest {
             check("headlights: ignores clocks and counters", !keys.contains("prop:sys.uptime.s") && !keys.contains("sys:counter"), keys.toString());
             check("headlights: backlight that comes back close still counts", keys.contains("file:/sys/class/backlight/bl/brightness"), keys.toString());
             check("headlights: unchanged brightness setting ignored", !keys.contains("brightness"), keys.toString());
+            Map<String, String> on2 = hl("brightness", "200", "prop:sys.ill.state", "1", "sys:car_ill", "0", "prop:sys.uptime.s", "130", "sys:counter", "8", "file:/sys/class/backlight/bl/brightness", "92");
+            List<String> k2 = new ArrayList<String>();
+            for (com.tacolink.core.analysis.HeadlightLearner.Candidate x : com.tacolink.core.analysis.HeadlightLearner.compare(off1, still, on, off2, on2)) k2.add(x.key);
+            check("headlights: 4th step drops a value that didn't come on again", k2.contains("prop:sys.ill.state") && !k2.contains("sys:car_ill") && k2.contains("file:/sys/class/backlight/bl/brightness"), k2.toString());
             check("headlights: nothing visible gives nothing", com.tacolink.core.analysis.HeadlightLearner.compare(off1, off1, off1, off1).isEmpty(), "");
             check("headlights: follows learned levels", com.tacolink.core.analysis.HeadlightLearner.matchesOn("95", "255", "90", false)
                     && !com.tacolink.core.analysis.HeadlightLearner.matchesOn("250", "255", "90", true)
@@ -340,6 +344,82 @@ public class CoreSelfTest {
                     && com.tacolink.core.analysis.HeadlightLearner.dark(dusk, 40.95, -74.10), "");
             check("sunset fallback: June 8 pm light, 8:50 pm dark", !com.tacolink.core.analysis.HeadlightLearner.dark(summerEve, 40.95, -74.10)
                     && com.tacolink.core.analysis.HeadlightLearner.dark(summerLate, 40.95, -74.10), "");
+        }
+
+        // ---- the truck's own lights signal, learned end to end on the simulated truck ----
+        {
+            final VClock clock = new VClock();
+            clock.end = clock.t + 8 * 60000L;
+            final TruckEngine eng = new TruckEngine(new TruckProfile(), new MemoryStore(), clock);
+            clock.engine = eng;
+            final SimulatedTruck sim = new SimulatedTruck(clock, new SimulatedTruck.Faults());
+            final Transport slow = new Transport() {
+                public void write(byte[] d) throws IOException { clock.advance(35); sim.write(d); }
+                public int read(byte[] b, int t) throws IOException { return sim.read(b, t); }
+                public void close() { sim.close(); }
+                public String name() { return sim.name(); }
+            };
+            final Object[] learned = new Object[3];   // signal, number of blocks, candidates
+            final List<Boolean> seen = new ArrayList<Boolean>();
+            final long[] queuedAt = {0};
+            eng.setListener(new TruckEngine.Listener() {
+                public void onStatus(String st, boolean c) { }
+                public void onSpeak(String text, int priority) { }
+                public void onData() {
+                    long el = clock.t - (clock.end - 8 * 60000L);
+                    if (queuedAt[0] == 0 && el > 20000) {
+                        queuedAt[0] = el;
+                        eng.runJob(new TruckEngine.ObdJob() {
+                            public void run(ObdClient obd) {
+                                try {
+                                    List<int[]> tg = com.tacolink.core.analysis.TruckLightLearner.discover(obd, null);
+                                    List<Map<Integer, byte[]>> off = new ArrayList<Map<Integer, byte[]>>(), on = new ArrayList<Map<Integer, byte[]>>();
+                                    off.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    clock.advance(2000);
+                                    off.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    sim.faults.headlights = true; clock.advance(2000);
+                                    on.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    clock.advance(1000);
+                                    on.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    sim.faults.headlights = false; clock.advance(2000);
+                                    off.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    clock.advance(1000);
+                                    off.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    sim.faults.headlights = true; clock.advance(2000);
+                                    on.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    clock.advance(1000);
+                                    on.add(com.tacolink.core.analysis.TruckLightLearner.read(obd, tg, null));
+                                    sim.faults.headlights = false;
+                                    List<com.tacolink.core.analysis.TruckLightLearner.Signal> c = com.tacolink.core.analysis.TruckLightLearner.compare(off, on);
+                                    learned[1] = tg.size();
+                                    learned[2] = c;
+                                    if (!c.isEmpty()) { learned[0] = c.get(0); eng.lightSignal = c.get(0); }
+                                } catch (IOException e) { learned[2] = e.toString(); }
+                            }
+                        });
+                    }
+                    // after learning: switch the lights on for a while, then off, and watch what the engine reports
+                    if (learned[0] != null) {
+                        long since = el - queuedAt[0];
+                        if (since > 60000 && since < 120000) sim.faults.headlights = true;
+                        else if (since >= 120000) sim.faults.headlights = false;
+                        if (since > 90000 && since < 100000 && eng.truckLights != null) seen.add(eng.truckLights);
+                        if (since > 150000 && since < 160000 && eng.truckLights != null) seen.add(!eng.truckLights);
+                    }
+                }
+            });
+            eng.run(new TruckEngine.TransportFactory() {
+                boolean opened = false;
+                public Transport open() { if (opened) { eng.stop(); return null; } opened = true; return slow; }
+            });
+            com.tacolink.core.analysis.TruckLightLearner.Signal sig = (com.tacolink.core.analysis.TruckLightLearner.Signal) learned[0];
+            check("truck lights: learned from the truck's data", sig != null && sig.header == 0x7E0 && sig.lid == 0xC1 && sig.index == 4 && sig.mask == 0x04,
+                    learned[1] + " blocks, found " + learned[2]);
+            check("truck lights: noisy values not mistaken for the lights", learned[2] instanceof List && ((List<?>) learned[2]).size() == 1, String.valueOf(learned[2]));
+            boolean onOk = !seen.isEmpty() && !seen.contains(Boolean.FALSE);
+            check("truck lights: follows the switch on and off while driving", onOk && seen.size() > 5, seen.size() + " readings " + seen);
+            com.tacolink.core.analysis.TruckLightLearner.Signal back = sig == null ? null : com.tacolink.core.analysis.TruckLightLearner.Signal.decode(sig.encode());
+            check("truck lights: remembered across restarts", back != null && back.encode().equals(sig.encode()), sig == null ? "" : sig.encode());
         }
 
         // ---- "Edit from your computer" web server ----
