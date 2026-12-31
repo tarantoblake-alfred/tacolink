@@ -34,6 +34,9 @@ public final class Prefs {
     public void setSetupDone(boolean v) { sp.edit().putBoolean("setup_done", v).apply(); }
     public boolean autoStart() { return sp.getBoolean("auto_start", true); }
     public void setAutoStart(boolean v) { sp.edit().putBoolean("auto_start", v).apply(); }
+    /** Dash truck picture: "open" (open bed) or "cap" (bed cap on). Remembered between drives. */
+    public String truckLook() { return sp.getString("truck_look", "open"); }
+    public void setTruckLook(String v) { sp.edit().putString("truck_look", v).apply(); }
     public boolean openOnWake() { return sp.getBoolean("open_on_wake", true); }
     public void setOpenOnWake(boolean v) { sp.edit().putBoolean("open_on_wake", v).apply(); }
     /** Pinned apps in the Apps drawer, as package names separated by commas. */

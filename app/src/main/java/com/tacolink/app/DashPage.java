@@ -156,6 +156,8 @@ public class DashPage extends Page {
 
     public void refresh() {
         TruckEngine e = engine();
+        truck.setLook(app.prefs.truckLook());
+        truck.setLights(app.headlights.on(act));
         LiveData d = e.live;
         long now = e.now();
         double rpm = d.get(Sig.RPM, now, 5000);

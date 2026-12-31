@@ -160,6 +160,31 @@ public class SettingsPage extends Page {
         alerts.addView(vrow);
         alerts.addView(Ui.text(ctx(), "Each new issue is spoken once when it appears, then just listed on screen.", 13, Ui.MUTED, false));
 
+        // ---- Truck look ----
+        LinearLayout lookSec = section(right, "Dash truck");
+        final RadioGroup lg = new RadioGroup(ctx());
+        lg.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] looks = {TruckView.OPEN, TruckView.CAP};
+        String[] lookNames = {"Open Bed", "Bed Cap On"};
+        for (int i = 0; i < looks.length; i++) {
+            RadioButton rb = new RadioButton(ctx());
+            rb.setText(lookNames[i]); rb.setTextColor(Ui.TEXT); rb.setTextSize(17); rb.setId(3000 + i);
+            lg.addView(rb);
+            if (looks[i].equals(app.prefs.truckLook())) rb.setChecked(true);
+        }
+        lg.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            public void onCheckedChanged(RadioGroup g, int id) { app.prefs.setTruckLook(looks[id - 3000]); }
+        });
+        lookSec.addView(lg);
+        lookSec.addView(Ui.text(ctx(), "The truck's lights turn on by themselves when your headlights do (TacoLink follows the head unit's screen dimming).", 13, Ui.MUTED, false));
+        hlReadout = Ui.text(ctx(), "", 14, Ui.MUTED, false);
+        lookSec.addView(hlReadout);
+        LinearLayout hlRow = Ui.hbox(ctx());
+        hlRow.addView(Ui.button(ctx(), "Teach headlights", new View.OnClickListener() {
+            public void onClick(View v) { teachHeadlights(); }
+        }));
+        lookSec.addView(hlRow);
+
         // ---- Speed warning ----
         LinearLayout speed = section(right, "Speed warning");
         final Switch spOn = sw("Warn me when I'm going too fast", app.profile.speedWarnOn);
@@ -333,13 +358,14 @@ public class SettingsPage extends Page {
     public void refresh() {
         long t = android.os.SystemClock.elapsedRealtime();
         if (t - homeChecked > 3000) { homeChecked = t; updateHomeStatus(); }
+        if (hlReadout != null) hlReadout.setText(app.headlights.readout(act));
         TruckEngine e = engine();
         connInfo.setText(e.isConnected()
                 ? "Adapter: " + e.adapterName + "\nProtocol: " + e.protocol + (e.atfAvailable ? "\nToyota transmission data: working" : "\nToyota transmission data: not seen yet")
                 : e.status());
     }
 
-    private TextView homeStatus;
+    private TextView homeStatus, hlReadout;
 
     @Override
     public void onShown() { updateHomeStatus(); }
@@ -378,5 +404,27 @@ public class SettingsPage extends Page {
             try { act.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION)); }
             catch (RuntimeException e2) { act.toast("This head unit has no setting for that. Making TacoLink the home screen is enough."); }
         }
+    }
+
+    /** Two taps: lights off, then lights on, so TacoLink learns exactly how this head unit dims. */
+    private void teachHeadlights() {
+        Ui.dialog(act).setTitle("Teach headlights (1 of 2)")
+                .setMessage("Turn the headlights OFF, wait a couple of seconds, then tap Next.")
+                .setPositiveButton("Next", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        final int bOff = HeadlightWatch.brightness(act);
+                        final boolean nOff = HeadlightWatch.night(act);
+                        Ui.dialog(act).setTitle("Teach headlights (2 of 2)")
+                                .setMessage("Now turn the headlights ON. When the screen dims, tap Done.")
+                                .setPositiveButton("Done", new android.content.DialogInterface.OnClickListener() {
+                                    public void onClick(android.content.DialogInterface d2, int w2) {
+                                        String msg = app.headlights.teach(bOff, nOff, HeadlightWatch.brightness(act), HeadlightWatch.night(act));
+                                        Ui.dialog(act).setTitle("Headlights").setMessage(msg).setPositiveButton("OK", null).show();
+                                    }
+                                })
+                                .setNegativeButton("Cancel", null).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null).show();
     }
 }

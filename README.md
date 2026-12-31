@@ -129,3 +129,8 @@ The 2009 Tacoma doesn't report fuel level through standard OBD, so TacoLink read
 ## Brake and wheel-bearing watch, drive log
 - **Brake and wheel-bearing watch** (ABS module 7B0, OBDb community requests, each verified on the truck before trusted): 21 03 wheel speeds → unsteady/dropping-out wheel (bearing, ABS sensor, tone ring), a tire turning faster/slower than its learned normal (low pressure), ABS kicking in on gentle stops; 21 1F → parking brake on while driving; 21 1D → brake fluid low. Hard stops are counted from the speedometer.
 - **Drive log:** every drive (engine start → off) is saved: miles, time, MPG, cost, max coolant/trans temps, idle time, hard stops, anything that came up. Fuel → Drive log.
+
+## Dash truck look and headlights
+- Settings → **Dash truck**: **Open Bed** or **Bed Cap On**. Remembered between drives.
+- The truck's lights come on by themselves with your headlights: TacoLink follows the head unit's illumination dimming (screen brightness drop or night mode). **Teach headlights** (lights off → on) learns your unit's exact levels; the live readout shows what TacoLink sees.
+- Only the rim and inner sidewall of each wheel turns, so the art is shown exactly as drawn.
