@@ -18,8 +18,10 @@ import com.tacolink.R;
 /**
  * Side view of the truck (facing left) with wheels that roll at the truck's real speed.
  * Two looks (open bed / bed cap on), each with a lights-off and a lights-on picture; the lit picture fades in
- * when the headlights come on. The art is used exactly as drawn: only the rim and inner sidewall of each wheel
- * (a disk around the hub) turns, so at rest the picture is untouched.
+ * when the headlights come on. The art is used exactly as drawn: each whole tire and rim (a disk around the hub)
+ * turns, with only the outermost edge of the tread staying put, so at rest the picture is untouched. The turning
+ * disk always comes from the lights-off picture; on the lit picture the rock-light glow on the tires is laid back
+ * over it as a still layer, so the light doesn't spin with the tread.
  * Up to about 10 mph the wheels turn at their true rate; above that they'd strobe on screen (wagon-wheel effect),
  * so they spin at a capped rate with motion blur that grows with speed.
  */
@@ -28,7 +30,7 @@ public class TruckView extends View {
 
     // All four pictures are 1280x534 with the tires touching the ground at y=528.
     private static final float IMG_W = 1280, IMG_H = 534, GROUND_Y = 528;
-    private static final float DISK_R = 77;                    // turning part: rim + inner sidewall
+    private static final float DISK_R = 108;                   // turning part: the tire and rim, almost to the tread edge
     private static final float TIRE_DIAMETER_M = 0.834f;       // LT285/75R16 = 32.8 in
     private static final float PX_PER_M = 241f;                // 127.4 in wheelbase = 780 px in the art
     private static final double MAX_TRUE_REVS = 1.5;            // ~10 mph
@@ -44,8 +46,9 @@ public class TruckView extends View {
     private final Context ctx;
     private final Bitmap scene, groundStrip;
     private String look = "";
-    private Bitmap body, bodyLit;
-    private final Bitmap[] disks = new Bitmap[2], disksLit = new Bitmap[2];
+    private Bitmap body, bodyLit, glow;
+    private final Bitmap[] disks = new Bitmap[2];
+    private final Paint add = new Paint(Paint.FILTER_BITMAP_FLAG);
     private float[] hub = HUB_OPEN, hubLit = HUB_OPEN_LIT;
     private boolean lightsOn;
     private float litMix = 0;                                  // 0 = lights off picture, 1 = lit picture
@@ -78,14 +81,13 @@ public class TruckView extends View {
         boolean cap = CAP.equals(look);
         Bitmap b = BitmapFactory.decodeResource(ctx.getResources(), cap ? R.drawable.truck_cap : R.drawable.truck_open, o);
         Bitmap bl = BitmapFactory.decodeResource(ctx.getResources(), cap ? R.drawable.truck_cap_lit : R.drawable.truck_open_lit, o);
+        Bitmap gl = BitmapFactory.decodeResource(ctx.getResources(), cap ? R.drawable.truck_cap_glow : R.drawable.truck_open_glow, o);
         hub = cap ? HUB_CAP : HUB_OPEN;
         hubLit = cap ? HUB_CAP_LIT : HUB_OPEN_LIT;
-        for (int i = 0; i < 2; i++) {
-            disks[i] = disk(b, hub[i * 2], hub[i * 2 + 1]);
-            disksLit[i] = disk(bl, hubLit[i * 2], hubLit[i * 2 + 1]);
-        }
+        for (int i = 0; i < 2; i++) disks[i] = disk(b, hub[i * 2], hub[i * 2 + 1]);
         body = b;
         bodyLit = bl;
+        glow = gl;
         invalidate();
     }
 
@@ -115,7 +117,7 @@ public class TruckView extends View {
         Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
         m.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         m.setShader(new RadialGradient(mid, mid, DISK_R, new int[]{0xFF000000, 0xFF000000, 0x00000000},
-                new float[]{0f, (DISK_R - 5f) / DISK_R, 1f}, Shader.TileMode.CLAMP));
+                new float[]{0f, (DISK_R - 6f) / DISK_R, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, size, size, m);
         return d;
     }
@@ -186,8 +188,8 @@ public class TruckView extends View {
         }
 
         // the truck: lights-off picture, the lit one faded over it, then each picture's turning wheel disks
-        if (litMix < 1f) drawTruck(c, body, disks, hub, ox, oy, s, blur, 255);
-        if (litMix > 0f) drawTruck(c, bodyLit, disksLit, hubLit, ox, oy, s, blur, Math.round(litMix * 255));
+        if (litMix < 1f) drawTruck(c, body, null, hub, ox, oy, s, blur, 255);
+        if (litMix > 0f) drawTruck(c, bodyLit, glow, hubLit, ox, oy, s, blur, Math.round(litMix * 255));
         bmp.setAlpha(255);
 
         boolean fading = litMix != target;
@@ -195,14 +197,14 @@ public class TruckView extends View {
         else lastNs = 0;
     }
 
-    private void drawTruck(Canvas c, Bitmap b, Bitmap[] wheels, float[] h, float ox, float oy, float s, float blur, int alpha) {
+    private void drawTruck(Canvas c, Bitmap b, Bitmap glowLayer, float[] h, float ox, float oy, float s, float blur, int alpha) {
         c.save();
         c.translate(ox, oy);
         c.scale(s, s);
         bmp.setAlpha(alpha);
         c.drawBitmap(b, 0, 0, bmp);
         for (int i = 0; i < 2; i++) {
-            Bitmap d = wheels[i];
+            Bitmap d = disks[i];
             float hw = d.getWidth() / 2f;
             int copies = blur > 0 ? 5 : 1;
             for (int k = 0; k < copies; k++) {
@@ -213,6 +215,11 @@ public class TruckView extends View {
                 c.drawBitmap(d, -hw, -hw, bmp);
                 c.restore();
             }
+        }
+        if (glowLayer != null) {                            // rock-light glow on the tires, added back on top
+            add.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+            add.setAlpha(alpha);
+            c.drawBitmap(glowLayer, 0, 0, add);
         }
         c.restore();
     }
