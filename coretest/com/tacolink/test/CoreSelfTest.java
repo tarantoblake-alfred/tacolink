@@ -314,8 +314,84 @@ public class CoreSelfTest {
             check("low rear-right tire spotted (turning faster)", !got.isEmpty() && got.get(got.size() - 1).id.equals("wheel_offset_2"), got.isEmpty() ? "none" : got.get(got.size() - 1).title);
         }
 
+        // ---- headlight learning ----
+        {
+            Map<String, String> off1 = hl("brightness", "200", "prop:sys.ill.state", "0", "sys:car_ill", "0", "prop:sys.uptime.s", "100", "sys:counter", "5", "file:/sys/class/backlight/bl/brightness", "255");
+            Map<String, String> still = hl("brightness", "200", "prop:sys.ill.state", "0", "sys:car_ill", "0", "prop:sys.uptime.s", "104", "sys:counter", "5", "file:/sys/class/backlight/bl/brightness", "255");
+            Map<String, String> on = hl("brightness", "200", "prop:sys.ill.state", "1", "sys:car_ill", "1", "prop:sys.uptime.s", "112", "sys:counter", "6", "file:/sys/class/backlight/bl/brightness", "90");
+            Map<String, String> off2 = hl("brightness", "200", "prop:sys.ill.state", "0", "sys:car_ill", "0", "prop:sys.uptime.s", "120", "sys:counter", "7", "file:/sys/class/backlight/bl/brightness", "252");
+            List<com.tacolink.core.analysis.HeadlightLearner.Candidate> hc = com.tacolink.core.analysis.HeadlightLearner.compare(off1, still, on, off2);
+            List<String> keys = new ArrayList<String>();
+            for (com.tacolink.core.analysis.HeadlightLearner.Candidate x : hc) keys.add(x.key);
+            check("headlights: finds the vendor signal first", !hc.isEmpty() && (hc.get(0).key.equals("prop:sys.ill.state") || hc.get(0).key.equals("sys:car_ill")), keys.toString());
+            check("headlights: ignores clocks and counters", !keys.contains("prop:sys.uptime.s") && !keys.contains("sys:counter"), keys.toString());
+            check("headlights: backlight that comes back close still counts", keys.contains("file:/sys/class/backlight/bl/brightness"), keys.toString());
+            check("headlights: unchanged brightness setting ignored", !keys.contains("brightness"), keys.toString());
+            check("headlights: nothing visible gives nothing", com.tacolink.core.analysis.HeadlightLearner.compare(off1, off1, off1, off1).isEmpty(), "");
+            check("headlights: follows learned levels", com.tacolink.core.analysis.HeadlightLearner.matchesOn("95", "255", "90", false)
+                    && !com.tacolink.core.analysis.HeadlightLearner.matchesOn("250", "255", "90", true)
+                    && com.tacolink.core.analysis.HeadlightLearner.matchesOn("1", "0", "1", false), "");
+            java.util.TimeZone ny = java.util.TimeZone.getTimeZone("America/New_York");
+            java.util.Calendar noon = java.util.Calendar.getInstance(ny); noon.set(2026, java.util.Calendar.DECEMBER, 31, 12, 0);
+            java.util.Calendar dusk = java.util.Calendar.getInstance(ny); dusk.set(2026, java.util.Calendar.DECEMBER, 31, 16, 45);
+            java.util.Calendar summerEve = java.util.Calendar.getInstance(ny); summerEve.set(2026, java.util.Calendar.JUNE, 21, 20, 0);
+            java.util.Calendar summerLate = java.util.Calendar.getInstance(ny); summerLate.set(2026, java.util.Calendar.JUNE, 21, 20, 50);
+            check("sunset fallback: winter noon light, 4:45 pm dark", !com.tacolink.core.analysis.HeadlightLearner.dark(noon, 40.95, -74.10)
+                    && com.tacolink.core.analysis.HeadlightLearner.dark(dusk, 40.95, -74.10), "");
+            check("sunset fallback: June 8 pm light, 8:50 pm dark", !com.tacolink.core.analysis.HeadlightLearner.dark(summerEve, 40.95, -74.10)
+                    && com.tacolink.core.analysis.HeadlightLearner.dark(summerLate, 40.95, -74.10), "");
+        }
+
+        // ---- "Edit from your computer" web server ----
+        {
+            com.tacolink.core.remote.MiniHttpServer srv = new com.tacolink.core.remote.MiniHttpServer(new com.tacolink.core.remote.MiniHttpServer.Handler() {
+                public com.tacolink.core.remote.MiniHttpServer.Response handle(com.tacolink.core.remote.MiniHttpServer.Request r) {
+                    if (r.path.equals("/")) return new com.tacolink.core.remote.MiniHttpServer.Response(200, "text/html", "<p>page</p>");
+                    if (r.path.equals("/api/echo")) return new com.tacolink.core.remote.MiniHttpServer.Response(200, "text/plain", r.header("x-pin") + ":" + r.bodyText());
+                    return null;
+                }
+            });
+            int port = srv.start(0);
+            check("web server starts", port > 0 && srv.running(), srv.error());
+            List<java.net.Socket> idle = new ArrayList<java.net.Socket>();
+            for (int i = 0; i < 40; i++) idle.add(new java.net.Socket("127.0.0.1", port));
+            check("answers while browsers hold idle connections", raw(port, "GET /ping HTTP/1.1\r\nHost: x\r\n\r\n").endsWith("tacolink-ok"), "");
+            for (java.net.Socket x : idle) x.close();
+            check("serves the page", raw(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").contains("<p>page</p>"), "");
+            check("reads PIN header and body", raw(port, "POST /api/echo HTTP/1.1\r\nX-Pin: 4821\r\nContent-Length: 5\r\n\r\nhello").endsWith("4821:hello"), "");
+            check("unknown path is 404", raw(port, "GET /nope HTTP/1.1\r\n\r\n").startsWith("HTTP/1.1 404"), "");
+            check("bare newlines accepted", raw(port, "GET /ping HTTP/1.0\n\n").endsWith("tacolink-ok"), "");
+            long t0 = System.currentTimeMillis();
+            String tls = raw(port, "\u0016\u0003\u0001\u0002\u0000\u0001\u0000\u0001\u00fc\u0003\u0003");
+            check("https attempt closed at once (browser falls back to http)", tls.isEmpty() && System.currentTimeMillis() - t0 < 2000, tls);
+            srv.stop();
+            check("web server stops", !srv.running(), "");
+        }
+
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+    static Map<String, String> hl(String... kv) {
+        Map<String, String> m = new java.util.LinkedHashMap<String, String>();
+        for (int i = 0; i < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return m;
+    }
+
+    /** Sends raw bytes to the local web server and returns the whole reply. */
+    static String raw(int port, String request) {
+        try (java.net.Socket s = new java.net.Socket("127.0.0.1", port)) {
+            s.setSoTimeout(5000);
+            s.getOutputStream().write(request.getBytes("ISO-8859-1"));
+            s.getOutputStream().flush();
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = s.getInputStream().read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        } catch (IOException e) {
+            return "error: " + e;
+        }
     }
 
     // ---- simulated drive harness -------------------------------------------------------------------------

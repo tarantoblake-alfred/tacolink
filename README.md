@@ -132,8 +132,10 @@ The 2009 Tacoma doesn't report fuel level through standard OBD, so TacoLink read
 
 ## Dash truck look and headlights
 - Settings → **Dash truck**: **Open Bed** or **Bed Cap On**. Remembered between drives.
-- The truck's lights come on by themselves with your headlights: TacoLink follows the head unit's illumination dimming (screen brightness drop or night mode). **Teach headlights** (lights off → on) learns your unit's exact levels; the live readout shows what TacoLink sees.
+- The truck's lights come on by themselves with your headlights. Head units report their illumination (ILL) dimming in different ways, so **Teach headlights** (parked: lights off → on → off) reads everything the unit lets apps see (brightness and night mode, its settings, system values, the backlight driver) and keeps whichever value follows the lights. If the unit keeps its dimming hidden, it offers **sunset to sunrise** (New Jersey) instead. The live readout shows what TacoLink is following.
 - Only the rim and inner sidewall of each wheel turns, so the art is shown exactly as drawn.
 
 ## Edit from your computer
 Settings → **Edit from your computer** shows an address like `http://192.168.1.23:8080` and a 4-digit PIN. With the head unit on your home Wi-Fi, open that address on any computer or phone on the same network to add, edit and delete mods, log service (searchable checklist) and water crossings. Changes save straight into TacoLink. Only reachable on the local network; five wrong PINs lock it for a minute; **New PIN** changes it.
+
+The address shown is the head unit's connection to your Wi-Fi (other addresses, such as the hotspot wireless CarPlay uses, are listed separately). **Test it** checks the page from the head unit itself, and **Last visit** shows whether your computer's request reached the truck at all, which separates a head-unit problem from a router one (guest networks and "AP/client isolation" block devices from reaching each other).

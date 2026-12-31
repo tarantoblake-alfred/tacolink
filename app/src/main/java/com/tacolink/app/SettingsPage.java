@@ -174,11 +174,21 @@ public class SettingsPage extends Page {
         remInfo = Ui.text(ctx(), "", 15, Ui.TEXT, false);
         rem.addView(remInfo);
         LinearLayout remRow = Ui.hbox(ctx());
+        remRow.addView(Ui.button(ctx(), "Test it", new View.OnClickListener() {
+            public void onClick(View v) { testRemote(); }
+        }));
+        remRow.addView(Ui.button(ctx(), "Wi-Fi settings", new View.OnClickListener() {
+            public void onClick(View v) {
+                try { act.startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)); }
+                catch (RuntimeException e) { act.toast("Open Android's Settings, then Wi-Fi."); }
+            }
+        }));
         remRow.addView(Ui.button(ctx(), "New PIN", new View.OnClickListener() {
             public void onClick(View v) { app.remote.newPin(); updateRemote(); }
         }));
         rem.addView(remRow);
-        rem.addView(Ui.text(ctx(), "Works when the head unit is on your home Wi-Fi (truck on, parked in range). Only devices on that network can reach it, and they need the PIN.", 13, Ui.MUTED, false));
+        rem.addView(Ui.text(ctx(), "Works when the head unit and your computer are on the same Wi-Fi network (truck on, parked in range). "
+                + "Type the address exactly as shown, starting with http:// (not https). Only devices on that network can reach it, and they need the PIN.", 13, Ui.MUTED, false));
 
         // ---- Truck look ----
         LinearLayout lookSec = section(right, "Dash truck");
@@ -196,7 +206,7 @@ public class SettingsPage extends Page {
             public void onCheckedChanged(RadioGroup g, int id) { app.prefs.setTruckLook(looks[id - 3000]); }
         });
         lookSec.addView(lg);
-        lookSec.addView(Ui.text(ctx(), "The truck's lights turn on by themselves when your headlights do (TacoLink follows the head unit's screen dimming).", 13, Ui.MUTED, false));
+        lookSec.addView(Ui.text(ctx(), "The truck's lights turn on by themselves when your headlights do. Tap Teach headlights once (parked) so TacoLink can find how this head unit reports them.", 13, Ui.MUTED, false));
         hlReadout = Ui.text(ctx(), "", 14, Ui.MUTED, false);
         lookSec.addView(hlReadout);
         LinearLayout hlRow = Ui.hbox(ctx());
@@ -427,42 +437,146 @@ public class SettingsPage extends Page {
         }
     }
 
-    /** Two taps: lights off, then lights on, so TacoLink learns exactly how this head unit dims. */
+    // ---------------- Teach headlights ----------------
+
+    /**
+     * Three steps: lights off, on, off again. Each step reads every value the head unit lets apps see (Android's
+     * brightness and night mode, its settings, system values and backlight), then keeps the one that follows the lights.
+     */
     private void teachHeadlights() {
-        Ui.dialog(act).setTitle("Teach headlights (1 of 2)")
-                .setMessage("Turn the headlights OFF, wait a couple of seconds, then tap Next.")
-                .setPositiveButton("Next", new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int w) {
-                        final int bOff = HeadlightWatch.brightness(act);
-                        final boolean nOff = HeadlightWatch.night(act);
-                        Ui.dialog(act).setTitle("Teach headlights (2 of 2)")
-                                .setMessage("Now turn the headlights ON. When the screen dims, tap Done.")
-                                .setPositiveButton("Done", new android.content.DialogInterface.OnClickListener() {
-                                    public void onClick(android.content.DialogInterface d2, int w2) {
-                                        String msg = app.headlights.teach(bOff, nOff, HeadlightWatch.brightness(act), HeadlightWatch.night(act));
-                                        Ui.dialog(act).setTitle("Headlights").setMessage(msg).setPositiveButton("OK", null).show();
-                                    }
-                                })
-                                .setNegativeButton("Cancel", null).show();
-                    }
-                })
-                .setNegativeButton("Cancel", null).show();
+        final List<java.util.Map<String, String>> snaps = new ArrayList<java.util.Map<String, String>>();
+        final HeadlightScan.Watcher watch = new HeadlightScan.Watcher(act);
+        final List<java.util.Set<String>> notes = new ArrayList<java.util.Set<String>>();
+        watch.start();
+        teachStep(1, "Park with the headlights OFF (switch fully off, not Auto). Tap Next and keep them off for a few seconds.", snaps, watch, notes);
     }
+
+    private void teachStep(final int step, String msg, final List<java.util.Map<String, String>> snaps,
+                           final HeadlightScan.Watcher watch, final List<java.util.Set<String>> notes) {
+        Ui.dialog(act).setTitle("Teach headlights (" + step + " of 3)").setMessage(msg).setCancelable(false)
+                .setPositiveButton("Next", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { teachRead(step, snaps, watch, notes); }
+                })
+                .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { watch.stop(); }
+                }).show();
+    }
+
+    private void teachRead(final int step, final List<java.util.Map<String, String>> snaps,
+                           final HeadlightScan.Watcher watch, final List<java.util.Set<String>> notes) {
+        final ProgressDialog pd = new ProgressDialog(act);
+        pd.setMessage(step == 1 ? "Reading with the lights off..." : step == 2 ? "Reading with the lights on..." : "Reading with the lights off again...");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    if (step == 1) {
+                        watch.changed.clear();
+                        snaps.add(HeadlightScan.snapshot(act));          // 0: off
+                        Thread.sleep(4000);
+                        snaps.add(HeadlightScan.snapshot(act));          // 1: still off (shows what changes by itself)
+                        synchronized (watch.changed) { notes.add(new java.util.LinkedHashSet<String>(watch.changed)); }
+                    } else {
+                        Thread.sleep(2500);                               // let the screen finish fading
+                        snaps.add(HeadlightScan.snapshot(act));          // 2: on / 3: off again
+                    }
+                    if (step >= 2) synchronized (watch.changed) { notes.add(new java.util.LinkedHashSet<String>(watch.changed)); }
+                    watch.changed.clear();
+                } catch (InterruptedException e) { }
+                act.runOnUiThread(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (step == 1) teachStep(2, "Now turn the headlights ON. When the screen has dimmed, tap Next.", snaps, watch, notes);
+                        else if (step == 2) teachStep(3, "Now turn the headlights OFF again. When the screen is bright again, tap Next.", snaps, watch, notes);
+                        else { watch.stop(); teachFinish(snaps, notes); }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void teachFinish(List<java.util.Map<String, String>> snaps, List<java.util.Set<String>> notes) {
+        List<com.tacolink.core.analysis.HeadlightLearner.Candidate> found = com.tacolink.core.analysis.HeadlightLearner.compare(snaps.get(0), snaps.get(1), snaps.get(2), snaps.get(3));
+        // settings that announced a change when the lights went on and when they went off, but never by themselves
+        java.util.Set<String> notifyOnly = new java.util.LinkedHashSet<String>();
+        if (notes.size() >= 3) for (String k : notes.get(1)) if (notes.get(2).contains(k) && !notes.get(0).contains(k)) notifyOnly.add(k);
+        String report = com.tacolink.core.analysis.HeadlightLearner.summary(snaps.get(2), found, notifyOnly);
+        String msg = app.headlights.learn(found, notifyOnly, report);
+        if (msg != null) {
+            Ui.dialog(act).setTitle("Headlights").setMessage(msg + "\n\n" + report).setPositiveButton("OK", null).show();
+        } else {
+            Ui.dialog(act).setTitle("Headlights")
+                    .setMessage("This head unit doesn't share its headlight signal with apps: the dimming happens inside the head unit "
+                            + "where TacoLink can't see it.\n\nTacoLink can turn the truck's lights on from sunset to sunrise instead.\n\n" + report)
+                    .setPositiveButton("Use sunset to sunrise", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) { app.headlights.useSun(); refresh(); }
+                    })
+                    .setNegativeButton("Not now", null).show();
+        }
+        refresh();
+    }
+
+    // ---------------- Edit from your computer ----------------
 
     private void updateRemote() {
         if (remInfo == null) return;
         if (!app.prefs.remoteEdit()) { remInfo.setText("Off."); remInfo.setTextColor(Ui.MUTED); return; }
-        String ip = RemoteEdit.localAddress();
         if (!app.remote.running()) app.remote.start();
-        if (ip == null) {
-            remInfo.setText("The head unit isn't on Wi-Fi right now. Connect it to your home Wi-Fi in Android's Settings.");
+        if (!app.remote.running()) {
+            remInfo.setText("Couldn't start the page (" + app.remote.error() + "). Turn the switch off and on, or restart TacoLink.");
             remInfo.setTextColor(Ui.WATCH);
-        } else if (!app.remote.running()) {
-            remInfo.setText("Couldn't start the page (port " + RemoteEdit.PORT + " is busy). Restart TacoLink.");
-            remInfo.setTextColor(Ui.WATCH);
-        } else {
-            remInfo.setText("On your computer, open:  http://" + ip + ":" + RemoteEdit.PORT + "\nPIN:  " + app.remote.pin());
-            remInfo.setTextColor(Ui.TEXT);
+            return;
         }
+        List<RemoteEdit.Addr> list = RemoteEdit.addresses(act);
+        int port = app.remote.port();
+        StringBuilder sb = new StringBuilder();
+        RemoteEdit.Addr home = null;
+        for (RemoteEdit.Addr a : list) if (a.kind == RemoteEdit.Addr.HOME) { home = a; break; }
+        if (home != null) {
+            sb.append("On your computer, open:  http://").append(home.ip).append(":").append(port);
+        } else {
+            sb.append("The head unit isn't connected to a Wi-Fi network. Tap Wi-Fi settings and join your home Wi-Fi "
+                    + "(if wireless CarPlay is using the head unit's Wi-Fi, it may need to be disconnected first).");
+        }
+        sb.append("\nPIN:  ").append(app.remote.pin());
+        for (RemoteEdit.Addr a : list) {
+            if (a == home) continue;
+            sb.append("\nAlso answers on http://").append(a.ip).append(":").append(port)
+                    .append(a.kind == RemoteEdit.Addr.HOTSPOT ? " (the head unit's own hotspot: only for devices joined to it)" : " (" + a.iface + ")");
+        }
+        long at = app.remote.lastVisitAt();
+        sb.append("\nLast visit: ").append(at == 0 ? "none yet" : app.remote.lastVisitFrom() + " at "
+                + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(at)));
+        remInfo.setText(sb.toString());
+        remInfo.setTextColor(home != null ? Ui.TEXT : Ui.WATCH);
+    }
+
+    private void testRemote() {
+        final ProgressDialog pd = new ProgressDialog(act);
+        pd.setMessage("Testing the page...");
+        pd.setCancelable(false);
+        pd.show();
+        new Thread(new Runnable() {
+            public void run() {
+                if (!app.remote.running()) app.remote.start();
+                final String r = app.remote.selfTest(act);
+                act.runOnUiThread(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        boolean homeOk = r.contains("✓ http://") && r.contains("(your Wi-Fi) answers");
+                        Ui.dialog(act).setTitle("Edit from your computer").setMessage(r + "\n\n" + (homeOk
+                                ? "The head unit is answering. If your computer still can't open the page:\n"
+                                  + "• Put the computer on the same Wi-Fi network as the head unit (not a guest network or a different band's separate name).\n"
+                                  + "• Type http:// at the start, exactly as shown.\n"
+                                  + "• Some routers stop devices talking to each other (\"AP isolation\" or \"client isolation\"). Turn that off in the router's app.\n"
+                                  + "• Watch \"Last visit\" here: if it stays \"none yet\" while you try, your computer's request isn't reaching the truck."
+                                : "The head unit isn't answering on your Wi-Fi. Make sure it's connected to Wi-Fi (Wi-Fi settings button), then test again."))
+                                .setPositiveButton("OK", null).show();
+                        updateRemote();
+                    }
+                });
+            }
+        }).start();
     }
 }

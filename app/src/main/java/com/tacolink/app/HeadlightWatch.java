@@ -2,82 +2,152 @@ package com.tacolink.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
-import android.provider.Settings;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+
+import com.tacolink.core.analysis.HeadlightLearner;
+
+import java.util.List;
+import java.util.Set;
 
 /**
- * Works out whether the headlights are on from how the head unit reacts to its illumination (ILL) wire:
- * it either lowers the screen brightness setting or switches Android to night mode.
+ * Works out whether the headlights are on.
  *
- * - Night mode only counts once it has been seen both on and off (some units are always in dark mode).
- * - Brightness: after "Teach headlights" in Settings, the two learned levels are used exactly. Before that,
- *   a big drop below the brightest level seen (to 60% or less) counts as lights on.
+ * Modes (set by "Teach headlights" in Settings):
+ *  - "key":    follow one value the scan found flipping with the headlights (a system property, a setting,
+ *              the backlight driver, the brightness setting or night mode).
+ *  - "notify": a vendor setting that can't be read but announces each change: every change flips the state.
+ *  - "sun":    no signal found: lights on from sunset to sunrise (New Jersey).
+ *  - "":       not taught yet: a big drop in Android's brightness setting, or night mode, counts as lights on.
  */
 final class HeadlightWatch {
+    // Northern New Jersey, for the sunset fallback.
+    private static final double LAT = 40.95, LON = -74.10;
+
+    private final Context ctx;
     private final SharedPreferences sp;
     private int maxSeen;
-    private boolean nightSeenOff, nightSeenOn;
+    private volatile long lastRead;
+    private volatile boolean last;
+    private volatile boolean notifyState;
+    private ContentObserver notifyObs;
 
     HeadlightWatch(Context c) {
+        ctx = c.getApplicationContext();
         sp = c.getSharedPreferences("tacolink", Context.MODE_PRIVATE);
         maxSeen = sp.getInt("hl_max", -1);
-        nightSeenOff = sp.getBoolean("hl_night_off", false);
-        nightSeenOn = sp.getBoolean("hl_night_on", false);
+        migrate();
+        listenIfNeeded();
     }
 
-    static int brightness(Context c) {
-        try { return Settings.System.getInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, -1); }
-        catch (RuntimeException e) { return -1; }
+    /** Earlier builds stored "bright"/"night" modes; turn them into the general form. */
+    private void migrate() {
+        String m = sp.getString("hl_mode", "");
+        if (m.equals("bright")) sp.edit().putString("hl_mode", "key").putString("hl_key", "brightness")
+                .putString("hl_off_v", String.valueOf(sp.getInt("hl_off", -1))).putString("hl_on_v", String.valueOf(sp.getInt("hl_on", -1))).apply();
+        else if (m.equals("night")) sp.edit().putString("hl_mode", "key").putString("hl_key", "night").putString("hl_off_v", "0").putString("hl_on_v", "1").apply();
     }
 
-    static boolean night(Context c) {
-        return (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    private void listenIfNeeded() {
+        if (notifyObs != null) { try { ctx.getContentResolver().unregisterContentObserver(notifyObs); } catch (Exception e) { } notifyObs = null; }
+        if (!"notify".equals(sp.getString("hl_mode", ""))) return;
+        String key = sp.getString("hl_key", "");
+        Uri table = key.startsWith("glob:") ? HeadlightScan.GLOBAL : key.startsWith("sec:") ? HeadlightScan.SECURE : HeadlightScan.SYSTEM;
+        String name = key.substring(key.indexOf(':') + 1);
+        notifyObs = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override public void onChange(boolean self) { notifyState = !notifyState; }
+        };
+        try { ctx.getContentResolver().registerContentObserver(Uri.withAppendedPath(table, name), false, notifyObs); } catch (Exception e) { }
     }
 
-    /** Current guess; call often (the Dash refresh does). */
+    private final java.util.concurrent.ExecutorService bg = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile boolean reading;
+    private volatile String lastValue = "";
+
+    /** Current state; cheap to call often from the screen. Re-reads in the background at most once a second. */
     boolean on(Context c) {
-        boolean night = night(c);
-        if (night && !nightSeenOn) { nightSeenOn = true; sp.edit().putBoolean("hl_night_on", true).apply(); }
-        if (!night && !nightSeenOff) { nightSeenOff = true; sp.edit().putBoolean("hl_night_off", true).apply(); }
-        int b = brightness(c);
-        if (b > maxSeen) { maxSeen = b; sp.edit().putInt("hl_max", b).apply(); }
-
-        String mode = sp.getString("hl_mode", "");
-        if ("night".equals(mode)) return night;
-        if ("bright".equals(mode)) {
-            int off = sp.getInt("hl_off", -1), lit = sp.getInt("hl_on", -1);
-            return b >= 0 && Math.abs(b - lit) < Math.abs(b - off);
+        long now = System.currentTimeMillis();
+        if (now - lastRead >= 1000 && !reading) {
+            lastRead = now;
+            reading = true;
+            try {
+                bg.execute(new Runnable() { public void run() { try { last = compute(); } finally { reading = false; } } });
+            } catch (RuntimeException e) { reading = false; }
         }
-        if (night && nightSeenOff) return true;
+        return last;
+    }
+
+    private boolean compute() {
+        String mode = sp.getString("hl_mode", "");
+        if (mode.equals("key")) {
+            String v = HeadlightScan.read(ctx, sp.getString("hl_key", ""));
+            lastValue = v == null ? "unreadable" : v;
+            return v == null ? last : HeadlightLearner.matchesOn(v, sp.getString("hl_off_v", ""), sp.getString("hl_on_v", ""), last);
+        }
+        if (mode.equals("notify")) return notifyState;
+        if (mode.equals("sun")) return dark();
+        int b = -1;
+        try { b = Integer.parseInt(HeadlightScan.read(ctx, "brightness")); } catch (Exception e) { }
+        if (b > maxSeen) { maxSeen = b; sp.edit().putInt("hl_max", b).apply(); }
         return b >= 0 && maxSeen > 0 && b <= maxSeen * 0.6 && maxSeen - b >= 20;
     }
 
-    /** One line for Settings: what TacoLink currently sees. */
+    /** One line for Settings: what TacoLink currently follows and sees. */
     String readout(Context c) {
         boolean on = on(c);
-        int b = brightness(c);
         String mode = sp.getString("hl_mode", "");
-        return "Headlights: " + (on ? "ON" : "off") + "   (screen brightness " + (b < 0 ? "unknown" : b + "/255")
-                + ", night mode " + (night(c) ? "on" : "off") + ")"
-                + ("bright".equals(mode) ? "  · taught: follows the brightness" : "night".equals(mode) ? "  · taught: follows night mode" : "");
+        String how;
+        if (mode.equals("key")) {
+            String k = sp.getString("hl_key", "");
+            how = "following " + nice(k) + " (now " + lastValue + "; lights on = " + sp.getString("hl_on_v", "") + ")";
+        } else if (mode.equals("notify")) {
+            how = "following changes to " + nice(sp.getString("hl_key", ""));
+        } else if (mode.equals("sun")) {
+            how = "sunset to sunrise (New Jersey), since the head unit's dimming couldn't be read";
+        } else {
+            how = "not taught yet: tap Teach headlights";
+        }
+        return "Headlights: " + (on ? "ON" : "off") + " · " + how;
     }
 
-    /** Snapshot taken with the lights off, then on. Returns a message for the driver. */
-    String teach(int bOff, boolean nOff, int bOn, boolean nOn) {
-        SharedPreferences.Editor e = sp.edit();
+    private static String nice(String k) {
+        if (k.equals("brightness")) return "the screen brightness setting";
+        if (k.equals("night") || k.equals("nightmode")) return "night mode";
+        if (k.startsWith("prop:")) return "system value " + k.substring(5);
+        if (k.startsWith("sys:") || k.startsWith("glob:") || k.startsWith("sec:")) return "setting " + k.substring(k.indexOf(':') + 1);
+        if (k.startsWith("file:")) return "the backlight (" + k.substring(5) + ")";
+        return k;
+    }
+
+    /** Saves what the scan learned. Returns a message for the driver. */
+    String learn(List<HeadlightLearner.Candidate> found, Set<String> notifyOnly, String report) {
+        SharedPreferences.Editor e = sp.edit().putString("hl_report", report);
         String msg;
-        if (bOff >= 0 && bOn >= 0 && Math.abs(bOff - bOn) >= 5) {
-            e.putString("hl_mode", "bright").putInt("hl_off", bOff).putInt("hl_on", bOn);
-            msg = "Got it. The screen brightness goes from " + bOff + " to " + bOn + " with the headlights on, so the truck picture will follow that.";
-        } else if (nOff != nOn) {
-            e.putString("hl_mode", "night");
-            msg = "Got it. Your head unit switches to night mode with the headlights on, so the truck picture will follow that.";
+        if (!found.isEmpty()) {
+            HeadlightLearner.Candidate c = found.get(0);
+            e.putString("hl_mode", "key").putString("hl_key", c.key).putString("hl_off_v", c.off).putString("hl_on_v", c.on);
+            msg = "Got it. TacoLink will follow " + nice(c.key) + " (" + c.off + " with the lights off, " + c.on + " with them on).";
+        } else if (!notifyOnly.isEmpty()) {
+            String k = notifyOnly.iterator().next();
+            e.putString("hl_mode", "notify").putString("hl_key", k);
+            notifyState = false;
+            msg = "Got it. The head unit announces each headlight change through " + nice(k)
+                    + ", which TacoLink can't read directly, so it counts the changes. If the truck picture ever gets out of step, run Teach headlights again with the lights off at the end.";
         } else {
-            e.putString("hl_mode", "");
-            msg = "TacoLink couldn't see any change when the headlights came on. Your head unit may dim the screen in a way apps can't read. "
-                    + "Check that its dimming setting (often \"Illumination\" or \"Dim with headlights\") is on, then try again.";
+            msg = null;
         }
-        e.apply();
+        e.commit();
+        lastRead = 0;
+        listenIfNeeded();
         return msg;
     }
+
+    void useSun() { sp.edit().putString("hl_mode", "sun").commit(); lastRead = 0; listenIfNeeded(); }
+
+    String report() { return sp.getString("hl_report", ""); }
+
+    /** Between sunset and sunrise where you drive (northern New Jersey). */
+    static boolean dark() { return HeadlightLearner.dark(java.util.Calendar.getInstance(), LAT, LON); }
 }
